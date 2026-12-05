@@ -75,6 +75,18 @@ import { DesktopBackgroundNotice } from './background-notice.ts'
 
 let focusPrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
+
+// Local-build isolation: allow the packaged app to relocate its browser data
+// (cookies / IndexedDB / localStorage / singleton lock) via an env var, so a
+// locally built copy can run beside the installed version without sharing it.
+// Must be set before the first app.getPath('userData') call below.
+{
+  const override = process.env.DSH_DESKTOP_USER_DATA_DIR?.trim()
+  if (override) {
+    app.setPath('userData', override)
+  }
+}
+
 let shuttingDown = false
 /**
  * Set by quit entries that must not ask: crash recovery exit and restart, and the
