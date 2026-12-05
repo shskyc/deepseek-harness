@@ -9,9 +9,42 @@ import {
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT, SIDEBAR_MAX, SIDEBAR_MIN,
 } from './columns.ts'
 
+/** Browser-local sidebar width preference; a drag survives reloads across Sessions. */
+const SIDEBAR_WIDTH_STORAGE_KEY = 'dsh.layout.sidebar-width.v1'
+
 /**
- * Transient layout preferences. Responsive concessions never rewrite widths;
- * the right panel's expanded state belongs to its occupant.
+ * Read the saved sidebar width.
+ * @returns the persisted width clamped to the contract range, or the default when absent or invalid.
+ */
+function readSidebarWidth(): number {
+  if (typeof localStorage === 'undefined') return SIDEBAR_DEFAULT
+  try {
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+    if (raw === null) return SIDEBAR_DEFAULT
+    const px = Number(raw)
+    return Number.isFinite(px) ? clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX) : SIDEBAR_DEFAULT
+  } catch (_storageUnavailable) {
+    return SIDEBAR_DEFAULT
+  }
+}
+
+/**
+ * Persist the dragged sidebar width; storage failures only disable persistence.
+ * @param px - resolved width in px.
+ */
+function writeSidebarWidth(px: number): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(px))
+  } catch (_storageUnavailable) {
+    // Private mode and quota failures keep the in-memory preference only.
+  }
+}
+
+/**
+ * Layout preferences. The sidebar width is a browser-local drag preference that
+ * survives reloads; responsive concessions never rewrite widths, and the right
+ * panel's expanded state belongs to its occupant.
  */
 type LayoutState = {
   panelInfo: {
@@ -22,6 +55,7 @@ type LayoutState = {
 }
 
 type LayoutInfo = {
+  /** Resolved width preference in px; a browser-local drag preference survives reloads. */
   sidebar: number
   /** Last positive frame measurement; window width bootstraps the first render. */
   viewportWidth: number
@@ -80,7 +114,7 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
     init: (): LayoutState => ({
       panelInfo: { activePanelId: null },
       layoutInfo: {
-        sidebar: SIDEBAR_DEFAULT,
+        sidebar: readSidebarWidth(),
         viewportWidth: window.innerWidth,
         narrowExpanded: false,
         rightbar: null,
@@ -103,6 +137,7 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       setSidebar: (d, px: number) => {
         d.layoutInfo.rightbarInstant = false
         d.layoutInfo.sidebar = clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX)
+        writeSidebarWidth(d.layoutInfo.sidebar)
       },
       // Narrow toggles flip only the override: the width preference survives
       // untouched, so re-widening restores the pre-squeeze layout.
