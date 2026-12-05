@@ -258,12 +258,15 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  height: 60px;
-  padding: 8px 0 8px 8px;
+  /* Local-build: brand logo + text removed to reclaim vertical space; the
+     standalone New Session row below still provides that action. */
+  height: 16px;
+  padding: 0 0 0 8px;
   margin-bottom: 0;
   box-sizing: border-box;
   overflow: hidden;
 }
+.logoRow .brand { display: none; }
 
 .collapsed .logoRow {
   height: 36px;

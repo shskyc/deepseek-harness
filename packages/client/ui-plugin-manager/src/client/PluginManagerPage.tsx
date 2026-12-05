@@ -1657,6 +1657,15 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   useEffect(() => { if (tab !== selectedTab) setTab(tab) }, [tab, selectedTab, setTab])
   const tabsId = useId()
   const [activation, setActivation] = useState<string | null>(null)
+  // Local-build enhancement: filter the installed plugin cards by title/description.
+  const [cardFilter, setCardFilter] = useState('')
+  const editCardFilter = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setCardFilter(event.target.value) }, [])
+  const matchesCard = useCallback((pkg: PackageView): boolean => {
+    const q = cardFilter.trim().toLowerCase()
+    if (q === '') return true
+    const { title, description } = packageText(pkg, props.resolveText)
+    return `${pkg.name} ${title} ${description}`.toLowerCase().includes(q)
+  }, [cardFilter, resolveText])
   const [headerRef] = useState(props.createHeaderRef)
   useEffect(() => { ensure() }, [ensure])
   // Installation highlights visible cards without changing the user's current page.
@@ -1977,6 +1986,18 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             ? <div className={css.installedPanel} {...installedPanel}><p className={css.empty}>{t('empty')}</p></div>
             : (
               <div className={css.installedPanel} {...installedPanel}>
+                {showsCards && !showsMoreList
+                  ? (
+                    <div className={css.sectionHead}>
+                      <Input type="search" className={css.partsFilter as string}
+                        placeholder={t('cardsFilter')} aria-label={t('cardsFilter')}
+                        value={cardFilter} onChange={editCardFilter} />
+                    </div>
+                  )
+                  : null}
+                {cardFilter.trim() !== '' && extensions.filter(matchesCard).length === 0 && mine.filter(matchesCard).length === 0 && basicCards.length === 0
+                  ? <p className={css.status}>{t('cardsFilterEmpty')}</p>
+                  : null}
                 {showsMoreList ? (
                   <section className={css.group} data-plugin-scope="global" data-plugin-group="more">
                     <ul className={css.cards}>{more.map(packageCard)}</ul>
@@ -1984,8 +2005,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 ) : (
                   <>
                     {renderGroup('basic', t('basicTitle'), basicCards)}
-                    {renderGroup('extensions', t('extensionsTitle'), extensions.map(packageCard))}
-                    {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
+                    {renderGroup('extensions', t('extensionsTitle'), extensions.filter(matchesCard).map(packageCard))}
+                    {renderGroup('bundles', t('bundlesTitle'), mine.filter(matchesCard).map(packageCard))}
                   </>
                 )}
                 {/* A failed package read trails the groups it left incomplete: right under the groups on a
