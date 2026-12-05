@@ -486,7 +486,7 @@ export async function packageTarget(
     try { await execute(args, env, cwd) }
     catch (error) { preparationFailure ??= { error }; throw error }
   }
-  if (target.platform === 'win32') {
+  if (target.platform === 'win32' && process.env.DSH_DESKTOP_SKIP_CUA_HELPER !== '1') {
     await packagingStep(run?.directory, 'windows:cua-helper', async () => {
       const provider = 'packages/experimental/cua-windows'
       const output = join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`)
