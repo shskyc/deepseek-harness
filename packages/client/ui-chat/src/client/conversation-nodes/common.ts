@@ -41,6 +41,16 @@ export function locationCoordinates(location: ConversationLocation): { turn?: nu
 }
 
 /**
+ * Whether a Context was shadowed by an in-place rewind. Definitions that pass
+ * an explicit `visibility` to {@link chatNode} must still be hidden: a rewound
+ * assistant/tool turn is not allowed to render just because it settled or has
+ * content.
+ */
+export function contextHidden(context: ConversationNodeContext): boolean {
+  return (context as { hidden?: boolean }).hidden === true
+}
+
+/**
  * Build one final Chat target Node with the engine-owned stable key.
  * @param context - assembled business Context.
  * @param kind - Chat renderer dispatch key.
@@ -67,7 +77,9 @@ export function chatNode<Kind extends ChatNodeKind>(
     target: 'chat',
     anchorSeq,
     location: options.location ?? contextLocation(context),
-    visibility: options.visibility ?? ((context as { hidden?: boolean }).hidden ? 'hidden' : 'visible'),
+    // A rewind-shadowed Context is force-hidden even when the definition chose
+    // its own visibility (settled assistants, tool calls, system prompts…).
+    visibility: contextHidden(context) ? 'hidden' : (options.visibility ?? 'visible'),
     groupTree: options.groupTree,
     data,
   }

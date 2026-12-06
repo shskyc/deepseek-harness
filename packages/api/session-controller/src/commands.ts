@@ -380,14 +380,21 @@ export class SessionCommandController {
       agent.cancel({ kind: 'user' })
       await agent.whenIdle()
     }
-    const removedSeqs = nodes.slice(targetIndex).map(seq => Number(seq))
+    // Shadow the whole rewound tail of the event log, not just its surface
+    // nodes. The UI's assistant/tool/step contexts match non-surface events too
+    // (assistant/live-chunk, step/start, llm/retry), so citing only the surface
+    // nodes leaves the old assistant answer visible after a rewind. Every seq
+    // from the target user message through the last committed event is earlier
+    // than the replacement, so assertSourceEventReferences accepts the list.
+    const removedSeqs: SessionSeq[] = []
+    for (let seq = targetSeq; seq < session.seq; seq += 1) removedSeqs.push(SessionSeq(seq))
     const replacement = createUserMessage({
       content: [{ type: 'text', text: request.text }],
       source,
     })
     const appended = session.append('user/message', replacement, {
       surfaceOp: { op: 'replace', startSeq: SessionSeq(targetSeq), endSeq: nodes[nodes.length - 1]! },
-      sourceEventSeqs: nodes.slice(targetIndex),
+      sourceEventSeqs: removedSeqs,
     })
     // Wake the driver from the current surface (which already contains the
     // replacement message) with a runtime-context source: step() does not
@@ -404,7 +411,7 @@ export class SessionCommandController {
     return {
       sessionId: request.sessionId,
       replacementSeq: Number(appended.seq),
-      removedSeqs,
+      removedSeqs: removedSeqs.map(Number),
     }
   }
 
