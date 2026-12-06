@@ -393,8 +393,13 @@ export class SessionCommandController {
       sourceEventSeqs: nodes.slice(targetIndex),
     })
     // Wake the driver from the current surface (which already contains the
-    // replacement message) without appending a second ordinary user message.
-    agent.followup(createUserMessage({ content: [], source }))
+    // replacement message) with a clean source carrying no rpcId: reusing the
+    // caller's rpcId makes attachment admission look up a receipt that was
+    // never staged for this in-place re-request.
+    agent.followup(createUserMessage({
+      content: [],
+      source: { kind: 'user' },
+    }))
     return {
       sessionId: request.sessionId,
       replacementSeq: Number(appended.seq),
