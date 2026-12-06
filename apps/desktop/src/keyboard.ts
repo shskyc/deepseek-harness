@@ -174,6 +174,19 @@ export function installDesktopShortcuts(
       const composing = input.isComposing || input.key === 'Dead' || deadKey || input.modifiers.includes('altgr')
       if (input.type === 'keyDown') deadKey = input.key === 'Dead'
       if (recording || composing || frame === null) { held.clear(); consumed.clear(); return }
+      // Local build: Chromium reserves Ctrl/Cmd+F before the renderer sees it.
+      // Forward it as a synthetic DOM key so the conversation find panel can
+      // decide whether the gesture belongs to it. Other areas ignore it.
+      if (frame === contents.mainFrame && input.type === 'keyDown'
+        && (input.control || input.meta) && !input.alt && !input.shift && input.code === 'KeyF') {
+        event.preventDefault()
+        void contents.executeJavaScript(
+          "window.dispatchEvent(new KeyboardEvent('keydown',{key:'f',code:'KeyF',"
+          + (input.control ? 'ctrlKey:true,' : 'metaKey:true,')
+          + 'bubbles:true,cancelable:true}))',
+        ).catch(() => {})
+        return
+      }
       let binding: NormalizedBinding = { code: input.code, modifiers }
       let priority = false
       if (scopedDesktop) {
