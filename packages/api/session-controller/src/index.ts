@@ -43,6 +43,8 @@ import type {
   SessionProjectionFrame, SessionStateRequest, SessionState, SessionWaitRequest, SessionWaitValue,
   SessionPromptRequest,
   SessionPromptValue,
+  SessionRewindRequest,
+  SessionRewindValue,
   SessionRenameRequest,
   SessionRenameValue,
   SessionSearchRequest,
@@ -270,6 +272,23 @@ export class SessionController extends TypertRemoteService {
   @Remote('fork')
   fork(request: SessionForkRequest): Promise<SessionForkValue> {
     return this.commands.fork(request)
+  }
+
+  /**
+   * In-place branch cut for editing a sent user message: shadow that message
+   * and everything after it, then re-request in the same Session.
+   */
+  @Remote('rewind')
+  async rewind(request: SessionRewindRequest, signal: AbortSignal): Promise<SessionRewindValue> {
+    signal.throwIfAborted()
+    const principal = principalOf(this.ctx.invocation)
+    const source: MessageSource = {
+      kind: 'user',
+      rpcId: request.requestId,
+      ...(request.clientTimeZone === undefined ? {} : { clientTimeZone: request.clientTimeZone }),
+      ...(principal === undefined ? {} : { principal }),
+    }
+    return this.commands.rewind(request, source)
   }
 
   /**

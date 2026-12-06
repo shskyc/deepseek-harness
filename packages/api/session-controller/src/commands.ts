@@ -45,6 +45,8 @@ import type {
   SessionForkValue,
   SessionPromptRequest,
   SessionPromptValue,
+  SessionRewindRequest,
+  SessionRewindValue,
   SessionRenameRequest,
   SessionRenameValue,
   SessionSelectModelRequest,
@@ -343,6 +345,63 @@ export class SessionCommandController {
    * @param source - caller metadata recorded on the accepted ordinary or retry user message.
    * @returns acknowledgement that the Agent accepted the prompt.
    */
+  /**
+   * In-place branch cut for editing a sent user message. The target message and
+   * every later active surface node are shadowed by one replacement
+   * `user/message` carrying the new text; the original events stay in the log
+   * for audit. No new Session is created.
+   */
+  async rewind(request: SessionRewindRequest, source: MessageSource): Promise<SessionRewindValue> {
+    const agent = await this.resolveAgent(request.sessionId)
+    const session = agent.session
+    const nodes = session.surface.nodes
+    let targetIndex = -1
+    let targetSeq = -1
+    for (let i = 0; i < nodes.length; i += 1) {
+      const event = session.eventAt(nodes[i]!)
+      if (event?.type === 'user/message' && String(event.data.id) === String(request.messageId)) {
+        targetIndex = i
+        targetSeq = nodes[i]!
+        break
+      }
+    }
+    if (targetIndex < 0 || targetSeq < 0) {
+      throw new RemoteError('session/rewind-unavailable', 'target message is not on the active chain', {
+        sessionId: request.sessionId,
+      })
+    }
+    if (targetIndex === 0) {
+      throw new RemoteError('session/rewind-unavailable', 'cannot rewind the system head', {
+        sessionId: request.sessionId,
+      })
+    }
+    if (!request.text.trim()) {
+      throw new RemoteError('gateway/bad-request', 'rewind text must include non-whitespace content', {})
+    }
+    // Keep the current turn from racing the cut.
+    if (agent.status === 'running' || this.ctx.agents.get(agent.id) === undefined) {
+      agent.cancel({ kind: 'user' })
+      await agent.whenIdle()
+    }
+    const removedSeqs = nodes.slice(targetIndex).map(seq => Number(seq))
+    const replacement = createUserMessage({
+      content: [{ type: 'text', text: request.text }],
+      source,
+    })
+    const appended = session.append('user/message', replacement, {
+      surfaceOp: { op: 'replace', startSeq: SessionSeq(targetSeq), endSeq: nodes[nodes.length - 1]! },
+      sourceEventSeqs: nodes.slice(targetIndex),
+    })
+    // Wake the driver from the current surface (which already contains the
+    // replacement message) without appending a second ordinary user message.
+    agent.followup(createUserMessage({ content: [], source }))
+    return {
+      sessionId: request.sessionId,
+      replacementSeq: Number(appended.seq),
+      removedSeqs,
+    }
+  }
+
   async prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue> {
     const agent = await this.resolveAgent(request.sessionId)
     if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }

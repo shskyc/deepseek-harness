@@ -135,6 +135,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly requestedCwd: string
       readonly existingCwd?: string
     }
+    /** In-place rewind target is not on the active chain or is the system head. */
+    'session/rewind-unavailable': { readonly sessionId: string }
     'session/projections-unavailable': Record<string, never>
     'session/writer-held': { readonly sessionId: SessionId }
     'session/agent-busy': { readonly reason: string }
@@ -263,6 +265,31 @@ export interface SessionForkRequest {
 /** Identity of a newly forked Session. */
 export interface SessionForkValue {
   readonly sessionId: SessionId
+}
+
+/**
+ * In-place branch cut: truncate the target user message and everything after
+ * it from the active chain (history events are kept), then re-request with
+ * the supplied text — all within the same Session.
+ */
+export interface SessionRewindRequest {
+  readonly sessionId: SessionId
+  /** id of the canonical transcript user message to rewind from. */
+  readonly messageId: string
+  /** replacement prompt text (non-empty). */
+  readonly text: string
+  /** Client-minted id for the re-request, recorded on the new message. */
+  readonly requestId: SessionRequestId
+  readonly clientTimeZone?: string
+}
+
+/** Result of an in-place rewind; the Session id is unchanged. */
+export interface SessionRewindValue {
+  readonly sessionId: SessionId
+  /** seq of the replacement user/message event. */
+  readonly replacementSeq: number
+  /** seqs removed from the active chain. */
+  readonly removedSeqs: readonly number[]
 }
 
 /** Session prompt request. */
