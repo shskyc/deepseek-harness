@@ -116,7 +116,9 @@ export function apply(ctx: ClientContext): void {
       const now = Date.now()
       const home = ctx.remote.$host.home
       const listed = sessions.list.getSnapshot().byId
-      const sessionRows = sessionItems.map((candidate) => {
+      const sessionRows = sessionItems
+        .filter((candidate) => !isRawSessionIdLabel(candidate))
+        .map((candidate) => {
         const summary = listed[candidate.sessionId]
         const child = summary?.origin === 'subagent' && summary.parentId === session.sessionId
         return {
@@ -257,6 +259,16 @@ function crumbsFor(
 function directoryValue(label: string, mention: string): string {
   const value: ReferenceCandidateValue = { kind: 'file', fileKind: 'directory', label, mention }
   return JSON.stringify(value)
+}
+
+/**
+ * The Host falls back to the raw Session id when a Session has no title. Those
+ * rows are not useful in the @ picker and look like a bug, so drop them here.
+ */
+function isRawSessionIdLabel(candidate: SessionReferenceMentionCandidate): boolean {
+  const id = String(candidate.sessionId ?? '').trim().replace(/^session-/, '')
+  const label = String(candidate.displayTitle ?? candidate.label ?? '').trim().replace(/^session-/, '')
+  return id !== '' && label === id
 }
 
 function sessionCandidate(
