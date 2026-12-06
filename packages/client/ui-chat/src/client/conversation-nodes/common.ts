@@ -67,7 +67,7 @@ export function chatNode<Kind extends ChatNodeKind>(
     target: 'chat',
     anchorSeq,
     location: options.location ?? contextLocation(context),
-    visibility: options.visibility ?? 'visible',
+    visibility: options.visibility ?? ((context as { hidden?: boolean }).hidden ? 'hidden' : 'visible'),
     groupTree: options.groupTree,
     data,
   }

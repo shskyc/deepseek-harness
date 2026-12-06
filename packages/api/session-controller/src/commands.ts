@@ -393,12 +393,16 @@ export class SessionCommandController {
       sourceEventSeqs: nodes.slice(targetIndex),
     })
     // Wake the driver from the current surface (which already contains the
-    // replacement message) with a clean source carrying no rpcId: reusing the
-    // caller's rpcId makes attachment admission look up a receipt that was
-    // never staged for this in-place re-request.
+    // replacement message) with a runtime-context source: step() does not
+    // append runtime-context messages to the log (agent.ts:447-451), yet a
+    // non-empty decision.messages still spends one model call that reads the
+    // replacement from the surface. A plain 'user' source would append an
+    // empty user/message and show a blank "10:45" bubble in the UI.
     agent.followup(createUserMessage({
       content: [],
-      source: { kind: 'user' },
+      // dsh-agent-loop/runtime-context merges this kind into MessageSourceMap;
+      // assert here to avoid a Typert generation cycle from a type-only import.
+      source: { kind: 'runtime-context' } as unknown as MessageSource,
     }))
     return {
       sessionId: request.sessionId,

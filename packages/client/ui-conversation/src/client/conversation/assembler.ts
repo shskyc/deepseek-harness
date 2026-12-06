@@ -122,7 +122,27 @@ function insertionIndex(contexts: readonly InternalContext[], seq: number): numb
   return low
 }
 
-function contextSnapshot<State>(context: InternalContext): ConversationNodeContext<State> {
+
+/**
+ * Local-build extension: an in-place rewind appends a user/message with a
+ * replace surfaceOp and a normal user source. Its sourceEventSeqs name the
+ * messages the rewind shadows; we use them to hide those turns in the UI,
+ * mirroring the server's surface fold. Compaction checkpoints carry a
+ * different source.kind and are intentionally excluded.
+ */
+function rewindShadowedSeqs(event: SessionEventLikeEntry['event']): readonly number[] {
+  const surface = (event as { surfaceOp?: unknown }).surfaceOp
+  if (surface === undefined || surface === null || typeof surface !== 'object' || (surface as { op?: unknown }).op !== 'replace') return []
+  if (event.type !== 'user/message') return []
+  const data = (event as { data?: { source?: { kind?: unknown } } }).data
+  if (data?.source?.kind !== 'user') return []
+  const raw = (event as { sourceEventSeqs?: unknown }).sourceEventSeqs
+  if (!Array.isArray(raw)) return []
+  return raw.filter((seq): seq is number => typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0)
+}
+
+function contextSnapshot<State>(context: InternalContext, shadowed?: ReadonlySet<number>): ConversationNodeContext<State> {
+  const hidden = shadowed !== undefined && context.matches.some(match => shadowed.has(match.event.seq as number))
   return {
     key: context.key,
     kind: context.kind,
@@ -131,6 +151,7 @@ function contextSnapshot<State>(context: InternalContext): ConversationNodeConte
     start: context.start,
     state: context.state as State | undefined,
     current: context.current,
+    ...(hidden ? { hidden: true } : {}),
   }
 }
 
@@ -201,6 +222,8 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   private readonly contextsBySeq = new Map<number, InternalContext[]>()
   private readonly contextsByTarget = new Map<string, Set<InternalContext>>()
   private readonly inputs = new Map<number, SessionEventLikeEntry>()
+  /** Local-build: seqs shadowed by an in-place rewind, hidden from the UI. */
+  private readonly rewindShadowed = new Set<number>()
   private readonly locationIndex = new ConversationLocationIndex()
   private readonly dirty = new Set<InternalContext>()
   private readonly dirtyByTarget = new Map<string, Set<InternalContext>>()
@@ -254,13 +277,17 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     this.contextsBySeq.clear()
     this.contextsByTarget.clear()
     this.inputs.clear()
+    this.rewindShadowed.clear()
     this.dirty.clear()
     this.dirtyByTarget.clear()
     this.revised.clear()
     this.dependents.clear()
     this.hasMore = hasMore
     const sorted = [...entries].sort((left, right) => left.event.seq - right.event.seq)
-    for (const entry of sorted) this.inputs.set(entry.event.seq, entry)
+    for (const entry of sorted) {
+      this.inputs.set(entry.event.seq, entry)
+      for (const seq of rewindShadowedSeqs(entry.event)) this.rewindShadowed.add(seq)
+    }
     this.locationIndex.rebuild(sorted)
     this.timelineDirty = true
     for (const entry of sorted) this.matchInput(entry)
@@ -280,6 +307,12 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     const event = record.event
     if (this.inputs.has(event.seq)) return 'none'
     if (this.revised.size > 0) this.revised.clear()
+    const shadow = rewindShadowedSeqs(event)
+    if (shadow.length > 0) {
+      this.inputs.set(event.seq, record)
+      for (const seq of shadow) this.rewindShadowed.add(seq)
+      return this.replaceWindow([...this.inputs.values()], this.hasMore)
+    }
     this.inputs.set(event.seq, record)
     let publication: ConversationPublication = 'none'
     if (event.type !== 'assistant/live-chunk' && isLocationBoundary(event.type)) {
@@ -686,7 +719,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     if (starting) {
       this.replayContext(context)
     } else if (context.state !== undefined) {
-      const typed = contextSnapshot(context) as ConversationNodeContext & { readonly state: unknown }
+      const typed = contextSnapshot(context, this.rewindShadowed) as ConversationNodeContext & { readonly state: unknown }
       context.state = requireState(definition, 'update', definition.update(typed, match))
       context.revision++
       this.revised.add(context)
@@ -776,13 +809,13 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     context.state = requireState(
       context.definition,
       'start',
-      context.definition.start(contextSnapshot(context), start, reader),
+      context.definition.start(contextSnapshot(context, this.rewindShadowed), start, reader),
     )
     this.replaceDependencies(context, dependencies)
     for (let index = 1; index < context.matches.length; index++) {
       const match = context.matches[index]
       if (match === undefined) continue
-      const typed = contextSnapshot(context) as ConversationNodeContext & { readonly state: unknown }
+      const typed = contextSnapshot(context, this.rewindShadowed) as ConversationNodeContext & { readonly state: unknown }
       context.state = requireState(
         context.definition,
         'update',
@@ -975,7 +1008,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
 
   private buildNode(context: InternalContext, target: string): ConversationViewNode | null {
     if (context.definition.target !== target || context.definition.buildViewNode === undefined) return null
-    const node = context.definition.buildViewNode(contextSnapshot(context))
+    const node = context.definition.buildViewNode(contextSnapshot(context, this.rewindShadowed))
     if (node === null) return null
     if (node.key !== context.key) {
       throw new Error(`conversation Definition "${context.kind}" returned unstable key "${node.key}"; expected "${context.key}"`)
@@ -1076,7 +1109,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     previous: ConversationLocationData | null,
   ): ConversationLocationData | null {
     if (context.definition.buildLocationData === undefined) return null
-    const data = context.definition.buildLocationData(contextSnapshot(context), scope, previous)
+    const data = context.definition.buildLocationData(contextSnapshot(context, this.rewindShadowed), scope, previous)
     if (data === null) return null
     if (data.kind !== scope) {
       throw new Error(

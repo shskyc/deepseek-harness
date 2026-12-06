@@ -174,6 +174,8 @@ export interface ConversationNodeContext<State = unknown> {
   readonly start: ConversationStartMatch | undefined
   readonly state: State | undefined
   readonly current: ReadonlyMap<string, ConversationViewNode | null>
+  /** Local-build: set when an in-place rewind shadows this Context's messages. */
+  readonly hidden?: boolean
 }
 
 /** Read-only predecessor returned to a Definition's start function. */
