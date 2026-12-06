@@ -95,11 +95,13 @@ export function apply(ctx: ClientContext): void {
     trigger: '@',
     name: 'reference',
     showGroupTitle: false,
-    async candidates(session: ClientSessionContext, { query, quoted, drilled, signal }) {
+    async candidates(session: ClientSessionContext, { query, signal }) {
       if (sessions.binding(session.sessionId) === undefined) {
         throw new Error(`reference candidates require a retained session "${session.sessionId}"`)
       }
-      const [fileItems, sessionItems] = await sessions.using(
+      /* Only Session candidates are offered here. Files and plugins remain
+         reachable through their own affordances; the @ menu is a session picker. */
+      const sessionItems = await sessions.using(
         session.sessionId,
         { source: 'referenceCandidates', signal },
         async (reference) => {
@@ -108,19 +110,11 @@ export function apply(ctx: ClientContext): void {
           if (state.openState !== 'open') {
             throw state.openError ?? new Error(`session "${session.sessionId}" is not open`)
           }
-          const fileLookup = ctx.remote.fileReferences.list(session.sessionId, query, signal)
-            .then(result => result.ok ? result.value : [])
-          const sessionLookup = quoted === true
-            ? Promise.resolve([] as SessionReferenceMentionCandidate[])
-            : ctx.remote.sessionReferenceResolver.candidates(session.sessionId, query, signal)
-              .then(result => result.ok ? result.value : [])
-          return Promise.all([fileLookup, sessionLookup])
+          const result = await ctx.remote.sessionReferenceResolver.candidates(session.sessionId, query, signal)
+          return result.ok ? result.value : []
         },
       )
       if (signal.aborted) return []
-      // The header already names the directory being listed; rows repeat it only
-      // when there is no header to carry it.
-      const withLocation = crumbsFor(query, quoted === true, drilled, t) === undefined
       const now = Date.now()
       const home = ctx.remote.$host.home
       const listed = sessions.list.getSnapshot().byId
@@ -141,7 +135,6 @@ export function apply(ctx: ClientContext): void {
         }
       })
       return [
-        ...fileItems.flatMap(candidate => fileCandidate(candidate, quoted === true, withLocation, t)),
         ...sessionRows.filter(item => item.child).map(item => item.row),
         ...sessionRows.filter(item => !item.child).map(item => item.row),
       ]
@@ -266,36 +259,6 @@ function crumbsFor(
 function directoryValue(label: string, mention: string): string {
   const value: ReferenceCandidateValue = { kind: 'file', fileKind: 'directory', label, mention }
   return JSON.stringify(value)
-}
-
-function fileCandidate(
-  candidate: FileReferenceCandidate,
-  preserveQuote: boolean,
-  withLocation: boolean,
-  t: Translate,
-) {
-  const mention = formatFileMention(candidate, preserveQuote)
-  if (mention === undefined) return []
-  const slash = candidate.path.lastIndexOf('/')
-  const name = candidate.path.slice(slash + 1)
-  const parent = slash < 0 ? '' : candidate.path.slice(0, slash)
-  const directory = candidate.kind === 'directory'
-  const value: ReferenceCandidateValue = {
-    kind: 'file',
-    fileKind: candidate.kind,
-    label: name,
-    mention,
-  }
-  return [{
-    name: `${name}${directory ? '/' : ''}`,
-    // The location is the parent alone: repeating the name the row already
-    // shows says nothing, and a workspace-root entry has no parent to name.
-    ...(withLocation && parent !== '' ? { description: parent } : {}),
-    icon: directory ? 'folder' as const : 'file' as const,
-    section: t('section.files'),
-    value: JSON.stringify(value),
-    ...(directory ? { drill: true } : {}),
-  }]
 }
 
 function sessionCandidate(

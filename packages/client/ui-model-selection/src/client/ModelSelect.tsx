@@ -46,6 +46,7 @@ import type { ModelLabelOwner, ModelMenuControls, ModelMenuPaneRef, ModelSelectI
 import css from './ModelSelect.module.css'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { orderModelProviders } from './provider-order.ts'
+import { highestEffortSelection } from './effort.ts'
 
 /** Which pane the dropdown shows: the root menu, one drilled-in list, or a plugin-owned detail pane. */
 type Pane =
@@ -113,7 +114,9 @@ export function ModelSelect(
   }
 
   const accountProviderName = t('provider.account')
-  const groups = useMemo(() => orderModelProviders(state.groups).map(group => ({
+  const groups = useMemo(() => orderModelProviders(state.groups)
+    .filter(group => group.id !== 'deepseek-account')
+    .map(group => ({
     ...group,
     provider: {
       id: group.id,
@@ -127,9 +130,7 @@ export function ModelSelect(
       selection: {
         provider: group.id,
         model: model.id,
-        ...model.reasoning?.defaultEffort === undefined
-          ? {}
-          : { reasoningEffort: model.reasoning.defaultEffort },
+        ...highestEffortSelection(model.reasoning),
       } satisfies ModelSelection,
     }))), [groups])
   const showSearch = choices.length > 4
@@ -661,7 +662,7 @@ export function ModelSelect(
                             key={model.id}
                             title={model.name}
                             disabled={busy}
-                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
+                            onClick={() => { choose({ provider: group.id, model: model.id, ...highestEffortSelection(model.reasoning) }) }}
                           >
                             <span className={css.optionCopy}>
                               <span className={css.modelName}>{renderModelLabel(group.provider, model, 'option', selected)}</span>

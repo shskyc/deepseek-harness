@@ -98,44 +98,15 @@ export function createPluginReferenceSource(deps: PluginReferenceDeps): InputTri
 }
 
 /**
- * Register the `@` source, transcript rule, and plugin chip.
+ * Register the transcript rule and chip for canonical plugin mentions.
+ * The `@` source is intentionally not registered: that menu is sessions-only.
  * @param ctx - client root context.
  * @param t - the plugin manager dictionary.
  */
-export function installPluginReference(ctx: ClientContext, t: Translate): void {
-  let pending: Promise<readonly BundleInfo[]> | undefined
-  const load = (): Promise<readonly BundleInfo[]> => {
-    if (pending === undefined) {
-      pending = (async () => {
-        const result = await ctx.remote.pluginManager.listBundles({})
-        if (!result.ok) throw new Error(`pluginManager.listBundles failed: ${result.error.code}: ${result.error.message}`)
-        return result.value
-      })()
-      pending.catch(() => { pending = undefined })
-    }
-    return pending
-  }
-  const clear = (): void => { pending = undefined }
-  ctx.effect(() => {
-    const disposers = [
-      ctx.remote.$on('plugin-manager/changed', clear),
-      ctx.on('connection/reset', clear),
-    ]
-    return () => { for (const dispose of disposers) dispose() }
-  }, 'ui-plugin-manager: plugin reference invalidation')
-  ctx.inject(['inputTriggers', 'uiConversation', 'slots'], (scope) => {
-    const source = createPluginReferenceSource({
-      listBundles: load,
-      resolveText: text => ctx.locale.resolveText(text),
-      openBundle: (packageName) => {
-        const navigation = ctx.get('pluginNavigation')
-        if (navigation === undefined) return false
-        navigation.openBundle(packageName)
-        return true
-      },
-      t,
-    })
-    scope.effect(() => scope.inputTriggers.registerSource(source), 'ui-plugin-manager: @ plugin source')
+export function installPluginReference(ctx: ClientContext): void {
+  ctx.inject(['uiConversation', 'slots'], (scope) => {
+    /* The @ menu is reserved for Session candidates; keep the renderer so older
+       canonical plugin mentions still display, but do not offer them for input. */
     scope.effect(() => scope.uiConversation.userText.register(pluginReferenceRule), 'ui-plugin-manager: plugin reference rule')
     scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
       name: 'conversation.user.text.node', key: 'plugin', priority: 100,
