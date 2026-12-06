@@ -6,9 +6,8 @@
  * with whatever is behind it showing through, softened. Only the rim (a lit top
  * edge, a faint bounce underneath) and the cast shadow give it thickness.
  *
- * The whale is drawn as an embossed object sitting on the glass: a shadow, two
- * offset silhouette copies for the bevel, a metal ramp for the body, a dome
- * shade and one hard specular streak.
+ * The whale is the same glass raised out of the slab: a lit rim on the top-left,
+ * shadow on the bottom-right, a soft inner shade and a cast shadow underneath.
  */
 
 :root {
@@ -93,25 +92,32 @@ body {
   padding-bottom: 6px;
 }
 
-/* ── the whale: colourless, lit as a solid form inside the glass ─────────── */
+/* ── the whale: the same glass, raised out of the slab ───────────────────── */
 
+/*
+ * The icon is a block in the icon's own shape: the slab's translucent glass as
+ * the face, one rim that is lit on the top-left and sinks into shadow on the
+ * bottom-right, a soft inner shade where the face turns away from the light,
+ * and a cast shadow underneath. No metal ramp, no pasted highlight.
+ */
 .whale {
-  position: relative;
   width: var(--whale-size);
   height: var(--whale-size);
   flex: none;
-}
-
-/* The light model lives in the SVG filter; this only places it and gives the
-   whole form one soft contact shadow, so it sits in the slab rather than on it. */
-.whale-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 5px 10px rgba(18, 32, 56, 0.22));
 }
 
+/*
+ * The emboss is two hairline shadows hugging the silhouette: a lit edge above
+ * and to the left, a shaded edge below and to the right, then the cast shadow
+ * that lifts the whole piece off the slab. Nothing is painted onto the face, so
+ * the light always agrees with the outline at any shape.
+ */
+.whale-face {
+  /* The relief is an SVG light model; the only CSS shadow left is the cast one,
+     applied by the group around it. */
+  filter: none;
+}
 /* ── the progress groove: colourless, recessed, then a blue glass fill ───── */
 
 .track {
@@ -124,15 +130,18 @@ body {
   /* Recess: the top of the groove is in shadow, its lip catches the light. */
   background: linear-gradient(
     180deg,
-    rgba(44, 60, 86, 0.4) 0%,
-    rgba(72, 90, 118, 0.22) 40%,
-    rgba(255, 255, 255, 0.26) 100%
+    rgba(26, 40, 62, 0.52) 0%,
+    rgba(38, 54, 78, 0.44) 62%,
+    rgba(52, 70, 96, 0.4) 90%,
+    rgba(126, 150, 184, 0.46) 100%
   );
+  /* Soft shoulders instead of hairlines: the groove is pressed into glass, so
+     its shadow and its lip both have to fall off gradually. */
   box-shadow:
-    inset 0 2px 4px rgba(16, 28, 48, 0.5),
-    inset 0 1px 1px rgba(12, 22, 40, 0.36),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.8),
-    0 1px 0 rgba(255, 255, 255, 0.7);
+    inset 0 3px 6px rgba(12, 22, 40, 0.46),
+    inset 0 1px 2px rgba(10, 18, 34, 0.34),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.42),
+    0 1px 2px rgba(255, 255, 255, 0.5);
 }
 
 .fill {
@@ -153,10 +162,10 @@ body {
     #d8f0ff 100%
   );
   box-shadow:
-    0 0 12px rgba(112, 182, 255, 0.95),
-    0 0 26px rgba(96, 165, 250, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -1px 0 rgba(90, 152, 226, 0.75);
+    0 0 14px rgba(112, 182, 255, 0.9),
+    0 0 30px rgba(96, 165, 250, 0.55),
+    inset 0 2px 3px rgba(255, 255, 255, 0.75),
+    inset 0 -2px 4px rgba(90, 152, 226, 0.55);
   transition: width 780ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
