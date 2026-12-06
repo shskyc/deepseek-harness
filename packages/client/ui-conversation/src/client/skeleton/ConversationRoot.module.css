@@ -549,7 +549,7 @@
      preference; embedded occurrences override this adaptive axis below. */
   --dsh-chat-content-width-resolved: var(
     --dsh-chat-user-width,
-    clamp(680px, calc(var(--dsh-conversation-column-width) * 0.9), 1600px)
+    clamp(680px, calc(var(--dsh-conversation-column-width) * 0.62), 1200px)
   );
   --dsh-chat-content-width: var(--dsh-chat-content-width-resolved);
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
