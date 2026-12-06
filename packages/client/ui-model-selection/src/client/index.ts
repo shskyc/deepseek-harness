@@ -28,6 +28,7 @@ import type { ModelSelectInjected } from './slots.ts'
 import { ModelSelect } from './ModelSelect.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
 import { orderModelProviders } from './provider-order.ts'
+import { highestEffort } from './effort.ts'
 
 export { ModelDirectory } from './directory.ts'
 export type { ModelDirectoryState } from './directory.ts'
@@ -51,6 +52,7 @@ function rowId(providerId: string, modelId: string): string {
 function optionsOf(directory: ModelDirectoryState, t: TranslateNS<'model'>): SelectOption[] {
   const rows: SelectOption[] = []
   for (const group of orderModelProviders(directory.groups)) {
+    if (group.id === 'deepseek-account') continue
     const name = group.id === 'deepseek-account' ? t('provider.account') : group.name
     for (const model of group.models) {
       rows.push({
@@ -65,6 +67,7 @@ function optionsOf(directory: ModelDirectoryState, t: TranslateNS<'model'>): Sel
     }
   }
   for (const failure of directory.failures) {
+    if (failure.id === 'deepseek-account') continue
     rows.push({
       id: `failure/${failure.id}`,
       label: failure.id === 'deepseek-account' ? t('provider.account') : failure.name,
@@ -87,8 +90,8 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
       if (rowId(group.id, model.id) !== id) continue
       const sameRoute = state.current?.provider === group.id && state.current.model === model.id
       const reasoningEffort = sameRoute
-        ? state.current?.reasoningEffort ?? model.reasoning?.defaultEffort
-        : model.reasoning?.defaultEffort
+        ? state.current?.reasoningEffort ?? highestEffort(model.reasoning)
+        : highestEffort(model.reasoning)
       return {
         provider: group.id,
         model: model.id,

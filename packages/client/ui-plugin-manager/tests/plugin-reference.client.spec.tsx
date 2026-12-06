@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 import type { ClientSessionContext, InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { Context } from '@deepseek-ai/cordis'
-import type { BundleInfo, RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
+import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { cleanup, render } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginReference } from '../src/client/PluginReference.tsx'
-import { formatPluginMention } from '@deepseek-ai/dsh-plugin-manager/grammar'
 import { createPluginReferenceSource, installPluginReference, pluginReferenceRule } from '../src/client/plugin-reference.ts'
 import { en, type PluginManagerLocaleKey } from '../src/client/locales.ts'
 
@@ -129,17 +128,13 @@ describe('plugin reference source', () => {
 })
 
 describe('plugin reference installation', () => {
-  async function bench(
-    list: () => Promise<ListResult> = async () => ({ ok: true, value: depsBundles() }),
-    navigation = true,
-  ) {
-    const listMock = vi.fn(list)
+  async function bench() {
     const ctx = new Context()
     const locale = new LocaleRuntime(ctx)
     ctx.provide('locale', locale)
     const remote = new TestRemote(ctx, {
       pluginManager: {
-        listBundles: listMock,
+        listBundles: vi.fn(async () => ({ ok: true, value: depsBundles() })),
         listPlugins: vi.fn(async () => ({ ok: true, value: [] })),
         registries: vi.fn(async () => ({ ok: true, value: { registry: null, fallbackRegistries: [], resolved: null } })),
       },
@@ -155,53 +150,22 @@ describe('plugin reference installation', () => {
       inject: (_name: string, callback: () => void) => { callback(); return () => {} },
       register: registerNode,
     })
-    const openBundle = vi.fn()
-    if (navigation) ctx.provide('pluginNavigation', { openBundle })
-    const fiber = ctx.plugin({ apply: (scope) => { installPluginReference(scope, t) } })
+    const fiber = ctx.plugin({ apply: (scope) => { installPluginReference(scope) } })
     await fiber.await()
-    return { ctx, fiber, remote, sources, registerRule, registerNode, openBundle, list: listMock }
+    return { ctx, fiber, remote, sources, registerRule, registerNode }
   }
 
-  it('registers the source, rule, and node and reuses one inventory read', async () => {
+  it('keeps plugin candidates out of the @ menu while rendering legacy mentions', async () => {
     const b = await bench()
-    expect(b.sources).toHaveLength(1)
+    expect(b.sources).toHaveLength(0)
     expect(b.registerRule).toHaveBeenCalledWith(pluginReferenceRule)
     expect(b.registerNode).toHaveBeenCalledWith(
       { name: 'conversation.user.text.node', key: 'plugin', priority: 100 },
       PluginReference,
     )
-    const source = b.sources[0]!
-    const candidates = await source.candidates(session, request)
-    expect(candidates).toHaveLength(1)
-    await source.candidates(session, request)
-    expect(b.list).toHaveBeenCalledTimes(1)
-    b.ctx.emit('connection/reset')
-    await source.candidates(session, request)
-    expect(b.list).toHaveBeenCalledTimes(2)
-    await b.fiber.dispose()
-  })
-
-  it('opens the bundle page when navigation exists and reports its absence', async () => {
-    const withNav = await bench()
-    const ref = formatPluginMention({ packageName: '@acme/plugin', label: 'Acme' })
-    expect(withNav.sources[0]?.openReference?.(session, { ref })).toBe(true)
-    expect(withNav.openBundle).toHaveBeenCalledWith('@acme/plugin')
-    await withNav.fiber.dispose()
-    const without = await bench(undefined, false)
-    expect(without.sources[0]?.openReference?.(session, { ref })).toBe(false)
-    await without.fiber.dispose()
-  })
-
-  it('fails the menu read when the inventory Remote fails', async () => {
-    const list = vi.fn(async (): Promise<ListResult> => ({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) }))
-    const b = await bench(list)
-    const source = b.sources[0]!
-    await expect(source.candidates(session, request)).rejects.toThrow('pluginManager.listBundles failed')
     await b.fiber.dispose()
   })
 })
-
-type ListResult = { readonly ok: true; readonly value: readonly BundleInfo[] } | { readonly ok: false; readonly error: RemoteFailure }
 
 function depsBundles() {
   return [bundle('@acme/plugin', { en: 'Acme' })]
