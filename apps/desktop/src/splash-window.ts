@@ -15,8 +15,14 @@ const PHI = 1.618_033_988_749_895
 /** Card width in device-independent pixels; the height follows from PHI. */
 const CARD_WIDTH = 720
 const CARD_HEIGHT = Math.round(CARD_WIDTH / PHI)
-/** Transparent margin around the card, so its cast shadow has room to fall. */
-const SHADOW_MARGIN = 24
+/** Transparent margin around the card, so its cast shadow has room to fall.
+ *
+ * Sized from the shadow itself, not by eye: the card casts `0 30px 68px`, so the
+ * shadow reaches ~98px below the card and ~68px to each side. The old 24px
+ * margin clipped it, which on a LIGHT desktop backdrop showed up as a hard cut
+ * along the window edge. 104px leaves a few pixels of fully-faded slack.
+ * `renderer/splash.css` pads the body by the same number. */
+const SHADOW_MARGIN = 104
 /** How long the card takes to fade once the workspace is ready. */
 const FADE_MS = 420
 

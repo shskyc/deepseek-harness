@@ -397,7 +397,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 async function main(): Promise<void> {
   // Before any slow read: the splash is the only window a reader sees until the
   // Host answers, and it has to be on screen while they wait.
-  startupSplash = openSplashWindow()
+  //
+  // `--no-splash` skips it: a Windows Startup entry has nobody watching the
+  // screen, so the card would only be a flash of colour on the way to the
+  // workspace. The no-op handle keeps every later call site unchanged.
+  startupSplash = process.argv.includes('--no-splash')
+    ? { setProgress: () => {}, close: () => {} }
+    : openSplashWindow()
   const splash = startupSplash
   splash.setProgress(0.08)
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))

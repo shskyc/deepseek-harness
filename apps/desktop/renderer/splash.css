@@ -35,9 +35,12 @@ body {
   cursor: default;
 }
 
-/* The window is larger than the slab so the cast shadow has room to fall. */
+/* The window is larger than the slab so the cast shadow has room to fall.
+ * Must equal SHADOW_MARGIN in src/splash-window.ts: the card's `0 30px 68px`
+ * shadow reaches ~98px below it, and a 24px pad cut it off — visible as a hard
+ * edge on a light desktop. */
 body {
-  padding: 24px;
+  padding: 104px;
 }
 
 /* ── the slab ────────────────────────────────────────────────────────────── */
