@@ -70,6 +70,25 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /**
+     * Opens the shell-owned settings dialog on behalf of another plugin. Exists
+     * because the desktop runtime delivers configurable shortcuts natively (a DOM
+     * keydown only feeds fixed actions), so a plugin cannot open the dialog by
+     * clicking a trigger or dispatching `settings.open` itself.
+     */
+    settingsPanel: {
+      /** Show the dialog. */
+      open(): void
+      /** Hide the dialog. */
+      close(): void
+      /** Show the dialog on one section id. */
+      openSection(id: string): void
+    }
+  }
+}
+
 /** Dictionary namespace owned by this plugin (shell chrome + General copy). */
 const NS = 'settings'
 
@@ -292,7 +311,16 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeCommand(); disposeSlot() }
+      // Other client plugins need a way to open the shell-owned settings dialog:
+      // the desktop runtime delivers configurable shortcuts natively (DOM keydown is
+      // only fed to fixed actions), so a plugin can neither click a trigger nor
+      // dispatch Ctrl+, itself. This service is the one supported seam.
+      const disposePanel = ctx.provide('settingsPanel', {
+        open: (): void => { shellInstance.actions.open() },
+        close: (): void => { shellInstance.actions.close() },
+        openSection: (id: string): void => { shellInstance.actions.openSection(id) },
+      })
+      return () => { disposeCommand(); disposeSlot(); disposePanel() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>
