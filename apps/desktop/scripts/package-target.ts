@@ -516,26 +516,6 @@ export async function packageTarget(
     })
   }
 
-      try {
-        rmSync(output, { recursive: true, force: true })
-      } catch (cause) {
-        throw new Error(`desktop package: cannot clear ${output}; stop any running ${executable} and retry`, { cause })
-      }
-    }
-    await packagingStep(run?.directory, 'windows:cua-helper', async () => {
-      const provider = 'packages/experimental/cua-windows'
-      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`), 'dsh-cua-windows.exe')
-      const script = `build:native:${target.arch}`
-      await executePreparation(['--dir', provider, 'run', script], buildEnv, REPOSITORY_ROOT)
-    })
-    await packagingStep(run?.directory, 'windows:app-cast-helper', async () => {
-      const provider = 'packages/experimental/app-cast'
-      // The package ships every Windows helper under this directory, so a helper left for another CPU goes too.
-      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-app-cast-helper.exe')
-      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch],
-        nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
-    })
-  }
   const pack = async (): Promise<void> => {
     await executePreparation([
       ...(invocation.unsigned
