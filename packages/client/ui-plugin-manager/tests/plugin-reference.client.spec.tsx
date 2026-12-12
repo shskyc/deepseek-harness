@@ -150,7 +150,7 @@ describe('plugin reference installation', () => {
       inject: (_name: string, callback: () => void) => { callback(); return () => {} },
       register: registerNode,
     })
-    const fiber = ctx.plugin({ apply: (scope) => { installPluginReference(scope) } })
+    const fiber = ctx.plugin({ apply: (scope) => { installPluginReference(scope, t) } })
     await fiber.await()
     return { ctx, fiber, remote, sources, registerRule, registerNode }
   }

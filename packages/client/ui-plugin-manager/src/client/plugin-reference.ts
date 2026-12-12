@@ -103,10 +103,11 @@ export function createPluginReferenceSource(deps: PluginReferenceDeps): InputTri
  * @param ctx - client root context.
  * @param t - the plugin manager dictionary.
  */
-export function installPluginReference(ctx: ClientContext): void {
+export function installPluginReference(ctx: ClientContext, t: Translate): void {
+  // `t` and the bundle cache stay unused on purpose: the `@` source is not
+  // registered (that menu is sessions-only), so nothing resolves bundle names.
+  void t
   ctx.inject(['uiConversation', 'slots'], (scope) => {
-    /* The @ menu is reserved for Session candidates; keep the renderer so older
-       canonical plugin mentions still display, but do not offer them for input. */
     scope.effect(() => scope.uiConversation.userText.register(pluginReferenceRule), 'ui-plugin-manager: plugin reference rule')
     scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
       name: 'conversation.user.text.node', key: 'plugin', priority: 100,
