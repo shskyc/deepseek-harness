@@ -241,6 +241,23 @@ export function ChatView({
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
   const flowContext = useMemo<ChatFlowHookContext>(() => ({ motion: scroll.motion }), [scroll.motion])
 
+  // Mirror the scroll behaviours this view requests onto the enclosing
+  // scrollport as direct attributes, so ConversationRoot's rules no longer
+  // need :has() over a subtree the composer mutates on every keystroke.
+  useEffect(() => {
+    const scrollBody = listRef.current?.closest('[data-conversation-scroll]')
+    if (!(scrollBody instanceof HTMLElement)) return
+    scrollBody.setAttribute('data-conversation-overscroll', 'none')
+    return () => { scrollBody.removeAttribute('data-conversation-overscroll') }
+  }, [listRef])
+
+  useEffect(() => {
+    const scrollBody = listRef.current?.closest('[data-conversation-scroll]')
+    if (!(scrollBody instanceof HTMLElement)) return
+    if (scroll.followingTail) scrollBody.setAttribute('data-conversation-scroll-anchor', 'none')
+    else scrollBody.removeAttribute('data-conversation-scroll-anchor')
+  }, [listRef, scroll.followingTail])
+
   return (
     <div className={css.frame}>
       {scroll.initialized && (

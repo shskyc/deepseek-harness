@@ -1,6 +1,6 @@
 /** Trajectory view: compact summary over a turn-aware event ledger. */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   AssistantBlock, AssistantMessageNode, ConvViewProps, MessageImageLoader,
   ToolCallBlock,
@@ -565,6 +565,16 @@ export function TrajectoryView({
 
   const clearTimelineSelection = useCallback(() => { setTimelineSelection(null) }, [])
 
+  const viewRootRef = useRef<HTMLDivElement>(null)
+  // Mirror the overlay request onto the enclosing scrollport so its rules can
+  // match a direct attribute instead of scanning the descendant tree.
+  useLayoutEffect(() => {
+    const scrollBody = viewRootRef.current?.closest('[data-conversation-scroll]')
+    if (!(scrollBody instanceof HTMLElement)) return
+    scrollBody.setAttribute('data-conversation-composer-overlay', '')
+    return () => { scrollBody.removeAttribute('data-conversation-composer-overlay') }
+  }, [])
+
   const loadEarlierHistory = useCallback(async () => {
     if (!hasResidentOlderHistory && !await loadOlder()) return false
     setHistoryNodeLimit(limit => limit + HISTORY_PAGE_NODES)
@@ -572,7 +582,7 @@ export function TrajectoryView({
   }, [hasResidentOlderHistory, loadOlder])
 
   return (
-    <div className={css.root} data-conversation-composer-overlay="">
+    <div ref={viewRootRef} className={css.root} data-conversation-composer-overlay="">
       <TrajectoryToolbar
         actualDuration={actualDuration}
         onActualDurationChange={handleActualDurationChange}

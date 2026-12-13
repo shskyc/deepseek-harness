@@ -270,6 +270,37 @@ export function AppFrame({
       clearTimeout(timer)
     }
   }, [animating])
+  // Mirror the collapsed state onto the root so package styles can match a
+  // direct attribute instead of scanning the frame subtree with :has().
+  useEffect(() => {
+    const root = document.documentElement
+    if (sidebarCollapsed) root.setAttribute('data-sidebar-collapsed', 'true')
+    else root.removeAttribute('data-sidebar-collapsed')
+  }, [sidebarCollapsed])
+  // Transient panel/docking states live on descendants. Mirror them onto
+  // html/body classes so their package styles never need a document-wide :has()
+  // scan on every keystroke. Only these four attributes wake the observer.
+  useEffect(() => {
+    const root = document.documentElement
+    const body = document.body
+    const attrs = ['data-sidebar-right-open', 'data-dockkit-pointer', 'data-timeline-dock-open', 'data-session-panel-moving']
+    const sync = () => {
+      root.classList.toggle('dsh-sidebar-right-open', document.querySelector('[data-sidebar-right-open]') !== null)
+      root.classList.toggle('dsh-dockkit-pointer', document.querySelector('[data-dockkit-pointer]') !== null)
+      body.classList.toggle('dsh-timeline-dock-open', document.querySelector('[data-timeline-dock-open="true"]') !== null)
+      root.classList.toggle('dsh-session-panel-moving', document.querySelector('[data-session-panel-moving]') !== null)
+    }
+    const observer = new MutationObserver(sync)
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: attrs })
+    const interval = setInterval(sync, 1000)
+    sync()
+    return () => {
+      clearInterval(interval)
+      observer.disconnect()
+      root.classList.remove('dsh-sidebar-right-open', 'dsh-dockkit-pointer', 'dsh-session-panel-moving')
+      body.classList.remove('dsh-timeline-dock-open')
+    }
+  }, [])
   const onDragEnd = useCallback(() => { setDragging(false) }, [])
   const onSidebarStart = useCallback(() => { sidebarBase.current = colsRef.current.sidebar; setDragging(true) }, [])
   const onSidebarDrag = useCallback((dx: number) => {

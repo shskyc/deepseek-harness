@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { JsonBlock } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConversationLocationDataStore, ConversationTurnDataMap } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -132,6 +132,23 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       disclosureReset.set(disclosureReset.getSnapshot() + 1)
     }
   }, [processMember, processHidden, wrapperRef, disclosureReset])
+  // Mirror the slot's empty/steering state onto the row. The ChatView spacing
+  // rules used `:has()` for this, which made every unrelated descendant edit
+  // invalidate the whole history; a data attribute keeps the same visuals
+  // without an ancestor `:has()` in the style invalidation path.
+  useLayoutEffect(() => {
+    const wrapper = wrapperRef.current
+    if (wrapper === null) return
+    const slot = wrapper.querySelector(':scope > [data-slot="conversation.chat.node"]')
+    const content = slot ?? wrapper
+    const batch = slot === null ? null : slot.querySelector(':scope > [data-chat-steering-batch]')
+    const setFlag = (name: string, on: boolean): void => {
+      if (wrapper.hasAttribute(name) !== on) wrapper.toggleAttribute(name, on)
+    }
+    setFlag('data-chat-node-empty', content.childNodes.length === 0)
+    setFlag('data-chat-steering', batch !== null)
+    setFlag('data-chat-steering-start', batch?.getAttribute('data-chat-steering-batch') === 'start')
+  })
   const turnOpen = routedNode?.location.kind === 'turn' || routedNode?.location.kind === 'step'
     ? routedNode.location.turn.status === 'open'
     : false
