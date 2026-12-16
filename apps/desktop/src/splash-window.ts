@@ -20,7 +20,7 @@ const STRIP_HEIGHT = 76
  * Must equal the body padding in `renderer/splash.css`: the strip casts
  * `0 12px 30px`, so a smaller margin would clip the shadow into a hard edge. */
 const SHADOW_MARGIN = 32
-/** Gap between the strip and the work area's bottom-right corner. */
+/** Gap between the visible strip and the work area's bottom-right corner. */
 const SCREEN_INSET = 24
 /** How long the strip takes to fade once the workspace is ready. */
 const FADE_MS = 380
@@ -61,8 +61,11 @@ export function openSplashWindow(): DesktopSplash {
     window = new BrowserWindow({
       width,
       height,
-      x: Math.round(area.x + area.width - width - SCREEN_INSET),
-      y: Math.round(area.y + area.height - height - SCREEN_INSET),
+      // The transparent margin is padding, not part of the card: place the
+      // window so the CARD's edge, not the window's, sits SCREEN_INSET from the
+      // work area corner.
+      x: Math.round(area.x + area.width - STRIP_WIDTH - SHADOW_MARGIN - SCREEN_INSET),
+      y: Math.round(area.y + area.height - STRIP_HEIGHT - SHADOW_MARGIN - SCREEN_INSET),
       useContentSize: true,
       show: false,
       frame: false,
