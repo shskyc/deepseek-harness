@@ -50,6 +50,7 @@ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashRep
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
+import { openSplashWindow, type DesktopSplash } from './splash-window.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
 import { DesktopUpdateJournal } from './update-journal.ts'
@@ -184,8 +185,16 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
   return report
 }
 
+/**
+ * The startup splash, while one is up. Fatal recovery dismisses it first: the
+ * crash window must not open underneath an always-on-top strip.
+ */
+let startupSplash: DesktopSplash | undefined
+
 function reportFatal(error: unknown, source: CrashReportSource): void {
   console.error(error)
+  startupSplash?.close()
+  startupSplash = undefined
   if (shuttingDown) {
     // No dialog during shutdown, but the report still records what failed on the way out.
     void persistCrashReport(error, source)
@@ -398,6 +407,17 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
+  // Before any slow read: the strip is the only window a reader sees until the
+  // Host answers, and it has to be on screen while they wait.
+  //
+  // `--no-splash` skips it: a Windows Startup entry has nobody watching the
+  // screen, so the strip would only be a flash of colour on the way to the
+  // workspace. The no-op handle keeps every later call site unchanged.
+  startupSplash = process.argv.includes('--no-splash')
+    ? { setProgress: () => {}, close: () => {} }
+    : openSplashWindow()
+  const splash = startupSplash
+  splash.setProgress(0.08)
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -723,10 +743,13 @@ async function main(): Promise<void> {
 
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
+      splash.setProgress(0.3)
       await navigateMain(applicationUrl)
+      splash.setProgress(0.44)
       await backend.start(async () => {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
+      splash.setProgress(0.84)
       if (backend.host !== undefined) await openInitialWindow()
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
       // The existing Web document resumes through the boot IPC response.
@@ -1486,6 +1509,9 @@ async function main(): Promise<void> {
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
     if (activate) window.show()
     else window.showInactive()
+    // The strip has been idling in the corner; the workspace now owns the screen.
+    splash.close()
+    startupSplash = undefined
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
     if (!wasInWorkspace) refreshApplicationMenu()
@@ -1506,6 +1532,9 @@ async function main(): Promise<void> {
   let openingWelcome: Promise<void> | undefined
   const showWelcome = (): Promise<void> => {
     if (quitting) return Promise.resolve()
+    // The welcome window is its own surface; the strip has nothing left to say.
+    splash.close()
+    startupSplash = undefined
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
       if (!welcomeWindow.isVisible()) void track('auth_page_view', {})
       welcomeWindow.show()
