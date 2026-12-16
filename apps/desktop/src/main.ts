@@ -50,7 +50,6 @@ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashRep
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
-import { openSplashWindow, type DesktopSplash } from './splash-window.ts'
 import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
 import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
 import { DesktopUpdateJournal } from './update-journal.ts'
@@ -185,16 +184,8 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
   return report
 }
 
-/**
- * The startup splash, while one is up. Fatal recovery dismisses it first: the
- * crash window must not open underneath an always-on-top card.
- */
-let startupSplash: DesktopSplash | undefined
-
 function reportFatal(error: unknown, source: CrashReportSource): void {
   console.error(error)
-  startupSplash?.close()
-  startupSplash = undefined
   if (shuttingDown) {
     // No dialog during shutdown, but the report still records what failed on the way out.
     void persistCrashReport(error, source)
@@ -407,17 +398,6 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
-  // Before any slow read: the splash is the only window a reader sees until the
-  // Host answers, and it has to be on screen while they wait.
-  //
-  // `--no-splash` skips it: a Windows Startup entry has nobody watching the
-  // screen, so the card would only be a flash of colour on the way to the
-  // workspace. The no-op handle keeps every later call site unchanged.
-  startupSplash = process.argv.includes('--no-splash')
-    ? { setProgress: () => {}, close: () => {} }
-    : openSplashWindow()
-  const splash = startupSplash
-  splash.setProgress(0.08)
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -467,8 +447,6 @@ async function main(): Promise<void> {
     if (failure?.status === 'rejected') throw failure.reason
   }
   let enteredWorkspace = false
-  /** The first workspace entry presents the window: maximized and in front. */
-  let presentWorkspace = true
   // NSIS passes --updated when it launches the application after installation.
   let raiseAfterUpdate = process.platform === 'win32' && process.argv.includes('--updated')
   let shellInstallerOwnsQuit = false
@@ -745,13 +723,10 @@ async function main(): Promise<void> {
 
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
-      splash.setProgress(0.3)
       await navigateMain(applicationUrl)
-      splash.setProgress(0.44)
       await backend.start(async () => {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
-      splash.setProgress(0.84)
       if (backend.host !== undefined) await openInitialWindow()
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
       // The existing Web document resumes through the boot IPC response.
@@ -1509,21 +1484,8 @@ async function main(): Promise<void> {
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
-    // The splash has been covering the desktop: the first workspace arrival is
-    // presented maximized and in front instead of as a small window behind it.
-    // Maximizing before the show keeps the resize off screen.
-    if (presentWorkspace && activate && !window.isDestroyed()) {
-      presentWorkspace = false
-      if (!window.isMaximized()) window.maximize()
-    }
     if (activate) window.show()
     else window.showInactive()
-    if (activate && !window.isDestroyed()) {
-      window.moveTop()
-      window.focus()
-    }
-    splash.close()
-    startupSplash = undefined
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
     if (!wasInWorkspace) refreshApplicationMenu()
@@ -1544,9 +1506,6 @@ async function main(): Promise<void> {
   let openingWelcome: Promise<void> | undefined
   const showWelcome = (): Promise<void> => {
     if (quitting) return Promise.resolve()
-    // The welcome window is its own surface; the splash has nothing left to say.
-    splash.close()
-    startupSplash = undefined
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
       if (!welcomeWindow.isVisible()) void track('auth_page_view', {})
       welcomeWindow.show()
