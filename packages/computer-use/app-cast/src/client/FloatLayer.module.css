@@ -48,11 +48,11 @@
   background: var(--dsw-alias-bg-layer-2);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   box-shadow: var(--dsw-elevation-prominent);
-  cursor: grab;
+  cursor: var(--dsh-cursor-grab);
 }
 
 .surface:active {
-  cursor: grabbing;
+  cursor: var(--dsh-cursor-grabbing);
 }
 
 /* Keep a release over an embedded page in this document even if capture ends early. */

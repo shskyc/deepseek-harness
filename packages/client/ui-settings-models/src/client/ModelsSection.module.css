@@ -704,7 +704,7 @@
 /* A folded row is the drag source for reordering, as the Session panel's
    section titles are; its two buttons keep the pointer. */
 .modelEntry[draggable='true'] {
-  cursor: grab;
+  cursor: var(--dsh-cursor-grab);
 }
 
 .modelEntry[draggable='true'] .iconButton {

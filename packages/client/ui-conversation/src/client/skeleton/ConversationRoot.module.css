@@ -337,7 +337,7 @@
      composer seat (z-index 9) stay above the strip, so the footer band is
      never a resize target. Pointer capture keeps a drag active under it. */
   z-index: 0;
-  cursor: col-resize;
+  cursor: var(--dsh-cursor-col-resize);
 }
 
 /* The strips follow the column when the end reserve moves it off the body's

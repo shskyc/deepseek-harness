@@ -60,7 +60,7 @@
   left: -4px;
   z-index: 1;
   width: 8px;
-  cursor: col-resize;
+  cursor: var(--dsh-cursor-col-resize);
   touch-action: none;
 }
 
@@ -137,7 +137,7 @@
 }
 
 .dragging {
-  cursor: col-resize;
+  cursor: var(--dsh-cursor-col-resize);
   user-select: none;
 }
 

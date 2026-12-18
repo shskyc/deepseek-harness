@@ -53,5 +53,5 @@
   white-space: normal;
 }
 
-.image[data-pan="available"] { cursor: grab; }
-.image[data-pan="active"] { cursor: grabbing; }
+.image[data-pan="available"] { cursor: var(--dsh-cursor-grab); }
+.image[data-pan="active"] { cursor: var(--dsh-cursor-grabbing); }

@@ -58,7 +58,7 @@
 }
 
 .track[data-panning='true'] {
-  cursor: grabbing;
+  cursor: var(--dsh-cursor-grabbing);
 }
 
 .earlierHistory {

@@ -888,7 +888,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  cursor: col-resize;
+  cursor: var(--dsh-cursor-col-resize);
   touch-action: none;
   user-select: none;
 }

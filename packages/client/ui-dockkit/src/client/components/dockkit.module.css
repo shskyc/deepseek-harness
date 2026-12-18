@@ -62,7 +62,7 @@
 
 .splitRow > .divider {
   width: 0;
-  cursor: col-resize;
+  cursor: var(--dsh-cursor-col-resize);
 }
 
 .splitRow > .divider::before {
@@ -81,7 +81,7 @@
 
 .splitColumn > .divider {
   height: 0;
-  cursor: row-resize;
+  cursor: var(--dsh-cursor-row-resize);
 }
 
 .splitColumn > .divider::before {
@@ -196,7 +196,7 @@
 
 .tabLayoutDivider {
   width: 0;
-  cursor: col-resize;
+  cursor: var(--dsh-cursor-col-resize);
   z-index: calc(var(--dsh-dockkit-dock-layer, 10) + 1);
   pointer-events: auto;
 }

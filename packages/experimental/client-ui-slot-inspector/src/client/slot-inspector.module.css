@@ -201,7 +201,7 @@
   flex: none;
   width: 5px;
   margin: 0 -2px;
-  cursor: col-resize;
+  cursor: var(--dsh-cursor-col-resize);
   touch-action: none;
   outline: none;
 }

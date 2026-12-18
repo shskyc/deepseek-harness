@@ -344,7 +344,7 @@
     :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
   )
 )) {
-  --section-grip-cursor: grab;
+  --section-grip-cursor: var(--dsh-cursor-grab);
   --section-grip-opacity: 1;
   --section-grip-pointer-events: auto;
   --section-trailing-visibility: hidden;

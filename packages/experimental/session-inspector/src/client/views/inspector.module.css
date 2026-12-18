@@ -95,7 +95,7 @@
 .record, .preview { padding: 0; text-align: left; }
 .preview { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .details { display: flex; flex: 0 0 40%; flex-direction: column; min-height: 0; max-height: 80%; overflow: hidden; }
-.detailsResize { flex: none; height: 5px; cursor: row-resize; touch-action: none; user-select: none; background: var(--dsw-alias-border-l2); }
+.detailsResize { flex: none; height: 5px; cursor: var(--dsh-cursor-row-resize); touch-action: none; user-select: none; background: var(--dsw-alias-border-l2); }
 .detailsResize:active,
 .detailsResize:focus-visible { background: var(--dsw-alias-state-business-primary); }
 @media (hover: hover) {
