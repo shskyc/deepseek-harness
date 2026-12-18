@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService,
   mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
@@ -63,7 +63,11 @@ async function mountAuto(ctx: Context, admit: () => void = () => {}) {
   }, { inject: ['permissionPresets'] }))
 }
 
-async function mountedStore(options: { approvalDefault?: ApprovalPolicy | undefined } = {}): Promise<Context> {
+async function mountedStore(options: {
+  approvalDefault?: ApprovalPolicy | undefined
+  config?: NonNullable<Parameters<typeof PermissionPresetService.Config>[0]>
+  settings?: object
+} = {}): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
@@ -77,7 +81,8 @@ async function mountedStore(options: { approvalDefault?: ApprovalPolicy | undefi
   ctx.provide('approval', {
     config: { policy: 'approvalDefault' in options ? options.approvalDefault : 'ask' },
   })
-  configurations.set(ctx, await liveConfig(ctx, PermissionPresetService))
+  if (options.settings !== undefined) ctx.provide('settings', options.settings as never)
+  configurations.set(ctx, await liveConfig(ctx, PermissionPresetService, options.config ?? {}))
   return ctx
 }
 
@@ -479,13 +484,66 @@ describe('new-session default', () => {
     })
   })
 
-  it('fails to read a stored default outside the configured preset table until it is repaired', async () => {
+  it('offers Auto as a default only while its integration is live and pins it into new sessions', async () => {
     const ctx = await mountedStore()
-    await mountAuto(ctx)
+    expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
+      .toEqual(['workspace-write', 'danger-full-access'])
+    let admissions = 0
+    const auto = await mountAuto(ctx, () => { admissions += 1 })
+    expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
+      .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
     await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
-    expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
-    await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
-    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
+    const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('auto-default') })).agent.session
+    expect(admissions).toBe(1)
+    expect(session.snapshotEvents().map(event => [event.type, event.data])).toEqual([
+      ['permission/preset', { preset: AUTO_PRESET }],
+      ['sandbox/mode', { mode: 'danger-full-access' }],
+      ['approval/policy', { policy: 'ask' }],
+    ])
+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
+    await auto.dispose()
+    expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
+      .toEqual(['workspace-write', 'danger-full-access'])
+    expect(ctx.permissionPresets.defaultPreset).toBe('danger-full-access')
+  })
+
+  it('reads a stored Auto default as full access when its integration never registers', async () => {
+    const ctx = await mountedStore({ config: { defaultPreset: AUTO_PRESET } })
+    expect(ctx.permissionPresets.defaultPreset).toBe('danger-full-access')
+    const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('auto-default-absent') })).agent.session
+    expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
+    expect(session.snapshotEvents().map(event => [event.type, event.data])).toEqual([
+      ['permission/preset', { preset: 'danger-full-access' }],
+      ['sandbox/mode', { mode: 'danger-full-access' }],
+      ['approval/policy', { policy: 'never' }],
+    ])
+  })
+
+  it('reverts a stored Auto default to full access when its integration unloads', async () => {
+    const mutate = vi.fn(() => Promise.resolve())
+    const ctx = await mountedStore({ settings: { configure: () => () => {}, mutate } })
+    const auto = await mountAuto(ctx)
+    await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
+    await auto.dispose()
+    await vi.waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(mutate).toHaveBeenCalledWith('PermissionPresetService', [
+      { op: 'set', path: ['defaultPreset'], value: 'danger-full-access' },
+    ])
+    expect(ctx.permissionPresets.defaultPreset).toBe('danger-full-access')
+  })
+
+  it('repairs a stored Auto default after boot when no integration registered', async () => {
+    const mutate = vi.fn(() => Promise.resolve())
+    const ctx = await mountedStore({
+      config: { defaultPreset: AUTO_PRESET },
+      settings: { configure: () => () => {}, mutate },
+    })
+    await ctx.loader.await()
+    await vi.waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(mutate).toHaveBeenCalledWith('PermissionPresetService', [
+      { op: 'set', path: ['defaultPreset'], value: 'danger-full-access' },
+    ])
   })
 })
 

@@ -16,11 +16,11 @@ const useResource = (() => ({ status: 'none' as const, value: undefined, failure
 const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({ activePanelId: null })
 
 const catalog = { options: [], defaultPreset: 'read-only', defaultOptions: ['read-only', 'workspace-write', 'danger-full-access'].map(value => ({ value, name: value })) }
-const directory = { store: createSnapshotStore({ value: catalog }), load: () => Promise.resolve(catalog) }
 
 /** Controller over a real mirror derived from the same scripted context. */
-function derivedController(remote: { settings: object }) {
+function derivedController(remote: { settings: object }, options = catalog) {
   const ctx = { remote } as never
+  const directory = { store: createSnapshotStore({ value: options }), load: () => Promise.resolve(options) }
   return new PermissionPresetSettingsController(new SettingsDescribeMirror(ctx), ctx, directory)
 }
 
@@ -107,6 +107,38 @@ describe('PermissionRow', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '工作区内修改' }))
     await screen.findByRole('button', { name: '工作区内修改' })
     expect(mutate).toHaveBeenCalledOnce()
+  })
+
+  it('offers Auto when the catalog advertises it and saves it without a risk dialog', async () => {
+    const mutate = vi.fn(() => Promise.resolve(ok(view('auto', 1))))
+    const controller = derivedController({
+      settings: {
+        describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [view('read-only')] })),
+        mutate,
+      },
+    }, { ...catalog, defaultOptions: [...catalog.defaultOptions, { value: 'auto', name: 'auto' }] })
+    mount(controller)
+    fireEvent.click(await screen.findByRole('button', { name: '仅可查看' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动审查' }))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(mutate).toHaveBeenCalledWith('permission', [
+      { op: 'set', path: ['defaultPreset'], value: 'auto' },
+    ], 0)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await screen.findByRole('button', { name: '自动审查' })
+  })
+
+  it('omits Auto from the menu when its plugin is not enabled', async () => {
+    const controller = derivedController({
+      settings: {
+        describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [view('read-only')] })),
+        mutate: vi.fn(),
+      },
+    })
+    mount(controller)
+    fireEvent.click(await screen.findByRole('button', { name: '仅可查看' }))
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent))
+      .toEqual(['仅可查看', '工作区内修改', '完全权限'])
   })
 
   it('requires explicit acknowledgement before saving full access', async () => {

@@ -1,6 +1,6 @@
 // Web e2e scenario: both current-session permission pickers expose the shipped
-// experimental Auto entry and gate it behind the same locale-aware, in-page risk
-// confirmation. Full access keeps its existing gate. Zero model calls: the
+// experimental Auto entry and switch to it silently, without a risk dialog.
+// Full access keeps its existing gate. Zero model calls: the
 // scenario boots the shipped Web composition and exercises the real process
 // catalog, permission projection, client command path, HTTP RPC, and pushed
 // update.
@@ -22,7 +22,6 @@ import { AUTO_REVIEW_FIXTURE, captureAutoReviewState } from './auto-review-fixtu
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/access-confirmation', import.meta.url))
 const CURRENT_SESSION_PICKER_EXPECTED = join(SNAPSHOT_DIR, 'current-session-picker.expected.md')
 const SLASH_PICKER_EXPECTED = join(SNAPSHOT_DIR, 'slash-picker.expected.md')
-const AUTO_CONFIRMATION_EXPECTED = join(SNAPSHOT_DIR, 'auto-confirmation.expected.md')
 const UI_EXPECTED = join(SNAPSHOT_DIR, 'ui.expected.md')
 const MODE = webSnapshotMode()
 
@@ -54,7 +53,7 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
     await scaffold?.close()
   })
 
-  it('matches the three confirmed Auto entry states and gates both visible picks', async () => {
+  it('matches the Auto entry states and switches both visible pickers silently', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-entry'))
     const access = page.locator('button[aria-label^="访问模式"]').first()
     await access.waitFor({ timeout: 10_000 })
@@ -78,20 +77,17 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
     expect(Math.abs(currentTriggerBox!.y - currentMenuBox!.y - currentMenuBox!.height - 4)).toBeLessThan(1)
 
     await currentMenu.getByRole('menuitem', { name: '自动审查 EXP' }).click()
-    const autoDialog = page.getByRole('dialog', { name: '确认启用自动审查（实验）？' })
-    await autoDialog.waitFor({ timeout: 10_000 })
-    const autoEnable = autoDialog.getByRole('button', { name: '启用自动审查' })
-    expect(await autoEnable.isDisabled()).toBe(true)
-    expect(await autoDialog.getByText(/不使用沙箱/).count()).toBe(1)
-    expect(await autoDialog.getByText(/误放行或误拒绝/).count()).toBe(1)
-    expect(await autoDialog.getByText(/额外 token/).count()).toBe(1)
-    expect(await autoDialog.evaluate(node => node.parentElement?.parentElement === document.body)).toBe(true)
-    await captureAutoReviewState(page, 'experimental-confirmation')
-    const confirmationSnapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
-    await compareOrRefreshGolden(AUTO_CONFIRMATION_EXPECTED, confirmationSnapshot, MODE)
-    await autoDialog.getByRole('button', { name: '取消' }).click()
-    await expect.poll(() => autoDialog.count()).toBe(0)
-    expect(await access.getAttribute('aria-label')).toBe('访问模式，当前：工作区内修改')
+    await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
+      .toBe('访问模式，当前：自动审查')
+    expect(await page.getByRole('dialog').count()).toBe(0)
+    await captureAutoReviewState(page, 'experimental-current-session')
+
+    // Back to the baseline through the same picker; the slash picker below
+    // proves its own silent switch.
+    await access.click()
+    await page.getByRole('menuitem', { name: '工作区内修改' }).click()
+    await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
+      .toBe('访问模式，当前：工作区内修改')
 
     const input = page.locator('[data-composer-input]').first()
     await writeComposerDraft(page, input, '/permission')
@@ -120,15 +116,10 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
     expect(Math.abs(composerBox!.y - slashPickerBox!.y - slashPickerBox!.height - 4)).toBeLessThan(1)
 
     await slashPicker.getByRole('option', { name: '自动审查 EXP' }).click()
-    const slashDialog = page.getByRole('dialog', { name: '确认启用自动审查（实验）？' })
-    await slashDialog.waitFor({ timeout: 10_000 })
-    expect(await slashDialog.count()).toBe(1)
-    expect(await slashPicker.count()).toBe(0)
-    await slashDialog.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }).check()
-    await slashDialog.getByRole('button', { name: '启用自动审查' }).click()
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
       .toBe('访问模式，当前：自动审查')
-    expect(await slashDialog.count()).toBe(0)
+    expect(await page.getByRole('dialog').count()).toBe(0)
+    expect(await slashPicker.count()).toBe(0)
     expect(await input.textContent()).toBe('')
     await captureAutoReviewState(page, 'experimental-current-session')
 
@@ -285,7 +276,6 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
   it('keeps its snapshot inventory closed', async () => {
     expect(tripwire.warnings).toEqual([])
     await assertFixtureInventory(SNAPSHOT_DIR, [
-      'auto-confirmation.expected.md',
       'current-session-picker.expected.md',
       'slash-picker.expected.md',
       'ui.expected.md',

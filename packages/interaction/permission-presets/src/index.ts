@@ -4,8 +4,9 @@
  * changed knobs through their canonical setters. Execution, prompt narration,
  * and replay keep reading their knob folds. The preset event preserves user
  * intent when two presets share a bundle. The Auto review integration may
- * publish one fixed, current-session-only preset with a synchronous admission
- * check; settings defaults remain limited to the configured table. The read
+ * publish one fixed preset with a synchronous admission check; while it is
+ * live, that preset is also offered as a new-session default, and a stored
+ * Auto default reverts to full access when the integration is removed. The read
  * side exposes a process catalog plus the current-value-only `permissions`
  * Session projection; the write side ships as the `/permission` command and
  * the `set` Remote, whose Session resource the session controller's resolver
@@ -18,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 
 import type { Volatile } from '@deepseek-ai/cordis'
 
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandDefinitionId } from '@deepseek-ai/dsh-commands/types'
 import z from '@deepseek-ai/schemastery'
@@ -92,6 +93,12 @@ const AUTO_PRESET_SPEC: PresetSpec = {
   sandbox: 'danger-full-access',
   approval: 'ask',
 }
+
+/**
+ * Configured preset a stored Auto default falls back to when its integration
+ * is absent (disabled or removed). Full access is the product default.
+ */
+const AUTO_DEFAULT_FALLBACK = 'danger-full-access'
 
 /**
  * The projection unit's knob state: the last seen value of each knob event,
@@ -219,7 +226,11 @@ export class PermissionPresetService extends TypertRemoteService {
   static inject = ['shell', 'approval', 'sessions', 'agents', 'sessionProjections']
 
   private readonly presets: Record<string, PresetSpec>
+  private readonly config: Config
+  private readonly entryId: string
   private autoAdmit: (() => void) | undefined
+  private settingsForms: Pick<Context['settings'], 'mutate'> | undefined
+  private revertingAutoDefault = false
   private defaultSettings: () => PermissionSettings
 
   private permissionProjectionHandle: ProjectionHandle<PermissionProjectionState> | undefined
@@ -227,7 +238,21 @@ export class PermissionPresetService extends TypertRemoteService {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'permissionPresets')
 
-    ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+    this.config = config
+    // Loader augments Fiber with its owning entry; the id names this plugin's
+    // settings namespace, so a stored Auto default can be rewritten through it.
+    const entry = (ctx.fiber as unknown as { entry?: { options: { id: string } } }).entry
+    this.entryId = entry?.options.id ?? 'permission'
+    ctx.inject(['settings'], (child) => {
+      this.settingsForms = child.settings
+      child.effect(() => {
+        const dispose = child.settings.configure({ auto: false }, ctx.fiber)
+        return () => {
+          this.settingsForms = undefined
+          dispose()
+        }
+      })
+    })
     // The schema defaulted the table — the cast records that runtime fact.
     this.presets = config.presets
     if (CUSTOM_PRESET in this.presets) {
@@ -244,9 +269,15 @@ export class PermissionPresetService extends TypertRemoteService {
     if (defaultPreset === CUSTOM_PRESET) {
       throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')
     }
-    this.resolve(defaultPreset)
+    // A stored Auto default is resolved once its integration registers (or
+    // repaired to full access when it never does).
+    if (defaultPreset !== AUTO_PRESET) this.resolve(defaultPreset)
     this.defaultSettings = () => {
       const defaultPreset = config.defaultPreset.get() ?? inferredDefault
+      if (defaultPreset === AUTO_PRESET) {
+        if (this.autoAdmit !== undefined) return { defaultPreset }
+        return { defaultPreset: this.autoFallback() }
+      }
       if (!Object.hasOwn(this.presets, defaultPreset)) throw new Error(`permission: unknown default preset "${defaultPreset}"`)
       return { defaultPreset }
     }
@@ -271,6 +302,7 @@ export class PermissionPresetService extends TypertRemoteService {
     for (const agent of ctx.agents.list()) {
       this.pinInitialPermission(agent.session)
     }
+    void this.reconcileAutoDefault()
 
     // The /permission command: the one write path a web client uses (the
     // popup contribution submits the picked preset as this line). The child
@@ -321,9 +353,12 @@ export class PermissionPresetService extends TypertRemoteService {
    */
   @Remote('catalog')
   catalog(): PermissionCatalog {
+    const defaultNames = this.autoAdmit === undefined
+      ? Object.keys(this.presets)
+      : [...Object.keys(this.presets), AUTO_PRESET]
     return {
       options: this.names.map(name => this.optionOf(name)),
-      defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)),
+      defaultOptions: defaultNames.map(name => this.optionOf(name)),
       defaultPreset: this.defaultSettings().defaultPreset,
     }
   }
@@ -403,9 +438,59 @@ export class PermissionPresetService extends TypertRemoteService {
       this.emitCatalogChanged()
       return () => {
         this.autoAdmit = undefined
+        this.revertAutoDefault()
         this.emitCatalogChanged()
       }
     }, 'permissionPresets.registerAuto()')
+  }
+
+  /** Configured preset that replaces Auto once its integration is gone. */
+  private autoFallback(): string {
+    return Object.hasOwn(this.presets, AUTO_DEFAULT_FALLBACK)
+      ? AUTO_DEFAULT_FALLBACK
+      : (Object.keys(this.presets)[0] ?? AUTO_DEFAULT_FALLBACK)
+  }
+
+  /**
+   * Live removal of the Auto integration: a stored Auto default no longer has
+   * a provider, so it reverts to full access. A whole-application shutdown
+   * leaves the user's stored choice alone.
+   */
+  private revertAutoDefault(): void {
+    if (this.config.defaultPreset.get() !== AUTO_PRESET) return
+    if (this.ctx[Context.root].fiber.state !== FiberState.ACTIVE) return
+    this.persistAutoFallback()
+  }
+
+  /** Persist the Auto fallback through the settings form when it is mounted. */
+  private persistAutoFallback(): void {
+    const settings = this.settingsForms
+    if (settings === undefined || this.revertingAutoDefault) return
+    this.revertingAutoDefault = true
+    void settings.mutate(this.entryId, [
+      { op: 'set', path: ['defaultPreset'], value: this.autoFallback() },
+    ]).catch((error: unknown) => {
+      this.ctx.logger.warn(`permission: could not reset default preset to ${this.autoFallback()}: ${error instanceof Error ? error.message : String(error)}`)
+    }).finally(() => { this.revertingAutoDefault = false })
+  }
+
+  /**
+   * Boot-time repair: once the Loader settles every entry, a stored Auto
+   * default without a live integration is rewritten to full access. Waiting
+   * for the Loader keeps a slower Auto plugin from being mistaken for a
+   * disabled one.
+   */
+  private async reconcileAutoDefault(): Promise<void> {
+    const root = this.ctx[Context.root] as unknown as { loader?: { await(): Promise<unknown> } }
+    if (root.loader === undefined) return
+    try {
+      await root.loader.await()
+    } catch {
+      // Boot failures surface through their own diagnostics; nothing to repair.
+      return
+    }
+    if (this.autoAdmit !== undefined) return
+    this.revertAutoDefault()
   }
 
   /**
@@ -530,6 +615,7 @@ export class PermissionPresetService extends TypertRemoteService {
     }
     if (preset === null && sandbox === null && approval === null && !seeded) {
       const name = this.defaultPreset
+      if (name === AUTO_PRESET) this.autoAdmit?.()
       const spec = this.resolve(name)
       session.append('permission/preset', { preset: name })
       setSandboxMode(session, spec.sandbox)

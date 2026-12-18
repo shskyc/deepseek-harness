@@ -213,16 +213,8 @@ describe('ui-permission browser plugin', () => {
       cancelLabel: 'Cancel',
       confirmLabel: 'Enable Full access',
     })
-    expect(again.find(option => option.id === 'auto')).toMatchObject({
-      badge: 'EXP',
-      confirmation: {
-        title: 'Enable Auto review (experimental)?',
-        description: accessEn['auto.confirm.description'],
-        acknowledgeLabel: 'I understand these risks and want to continue',
-        cancelLabel: 'Cancel',
-        confirmLabel: 'Enable Auto review',
-      },
-    })
+    expect(again.find(option => option.id === 'auto')).toMatchObject({ badge: 'EXP' })
+    expect(again.find(option => option.id === 'auto')?.confirmation).toBeUndefined()
     b.locale.setLocale('zh')
     const localized = await b.popup().options(proj, new AbortController().signal)
     expect(localized.map(option => option.label)).toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查'])

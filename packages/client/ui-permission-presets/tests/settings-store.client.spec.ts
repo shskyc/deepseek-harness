@@ -57,6 +57,32 @@ describe('permission settings store', () => {
     expect(() => resolveDefault(view('missing'))).toThrow('does not advertise')
   })
 
+  it('reads a stored Auto default as the host fallback while Auto is not advertised', () => {
+    const standard = [
+      { value: 'read-only', name: 'read-only' },
+      { value: 'workspace-write', name: 'Workspace' },
+      { value: 'danger-full-access', name: 'danger-full-access' },
+    ]
+    const withAuto = { options: [], defaultPreset: 'danger-full-access', defaultOptions: [...standard, { value: 'auto', name: 'auto' }] }
+    expect(permissionDefaultOf(view('auto'), withAuto)).toEqual({
+      currentValue: 'auto',
+      options: [
+        { id: 'read-only', label: 'Read Only' },
+        { id: 'workspace-write', label: 'Workspace' },
+        { id: 'danger-full-access', label: 'Full access' },
+        { id: 'auto', label: 'Auto' },
+      ],
+    })
+    expect(permissionDefaultOf(view('auto'), { ...withAuto, defaultOptions: standard })).toEqual({
+      currentValue: 'danger-full-access',
+      options: [
+        { id: 'read-only', label: 'Read Only' },
+        { id: 'workspace-write', label: 'Workspace' },
+        { id: 'danger-full-access', label: 'Full access' },
+      ],
+    })
+  })
+
   it('loads and writes defaultPreset with optimistic concurrency', async () => {
     const describe = vi.fn(() => Promise.resolve(ok({
       writable: true,

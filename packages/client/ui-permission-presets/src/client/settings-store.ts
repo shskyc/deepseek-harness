@@ -13,7 +13,7 @@ import {
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PermissionCatalog } from '@deepseek-ai/dsh-permission-presets/client'
 import type { PermissionCatalogDirectory } from './catalog.ts'
-import { displayPermissionPreset } from './presentation.ts'
+import { AUTO_REVIEW_PRESET, displayPermissionPreset } from './presentation.ts'
 
 /** Permission's settings namespace on the host wire. */
 export const PERMISSION_SETTINGS_NS = 'permission'
@@ -45,11 +45,17 @@ export function permissionDefaultOf(view: SettingsNamespaceView, catalog: Permis
   currentValue: string
   options: PermissionDefaultOption[]
 } {
-  const currentValue = (view.value as { defaultPreset?: string }).defaultPreset ?? catalog.defaultPreset
   const options = catalog.defaultOptions.map(option => ({
     id: option.value, label: displayPermissionPreset(option.value, option.name),
   }))
-  if (!options.some(option => option.id === currentValue)) throw new Error('permission catalog does not advertise its current default')
+  const advertised = (id: string): boolean => options.some(option => option.id === id)
+  let currentValue = (view.value as { defaultPreset?: string }).defaultPreset ?? catalog.defaultPreset
+  // Auto is only offered while its plugin is live: a stored Auto default that
+  // is no longer advertised reads as the host fallback instead of an error.
+  if (currentValue === AUTO_REVIEW_PRESET && !advertised(currentValue)) {
+    currentValue = advertised(catalog.defaultPreset) ? catalog.defaultPreset : (options[0]?.id ?? currentValue)
+  }
+  if (!advertised(currentValue)) throw new Error('permission catalog does not advertise its current default')
   return { currentValue, options }
 }
 

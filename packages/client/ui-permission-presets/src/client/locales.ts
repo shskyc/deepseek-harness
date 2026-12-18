@@ -17,6 +17,7 @@ export const zh = {
   'confirm.acknowledge': '我已了解风险，并愿意继续',
   'confirm.cancel': '取消',
   'confirm.enable': '启用完全权限',
+  'auto.label': '自动审查',
 } satisfies Record<string, string>
 
 /** The settings.permission namespace key union. */
@@ -36,6 +37,7 @@ export const en = {
   'confirm.acknowledge': 'I understand the risks and want to continue',
   'confirm.cancel': 'Cancel',
   'confirm.enable': 'Enable Full access',
+  'auto.label': 'Auto review',
 } satisfies Record<PermissionSettingsKey, string>
 
 /** Simplified Chinese dictionary for the current-session popup gate. */
@@ -53,10 +55,6 @@ export const accessZh = {
   'auto.label': '自动审查',
   'auto.badge': 'EXP',
   'auto.description': '无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。',
-  'auto.confirm.title': '确认启用自动审查（实验）？',
-  'auto.confirm.description': '自动审查不使用沙箱。每次原生工具调用和 PTC 内层调用前，都会由与当前 agent 相同的模型进行审查；审查拒绝的调用由你批准或拒绝。此功能仍属实验性，可能误放行或误拒绝，并会消耗额外 token。',
-  'auto.confirm.acknowledge': '我已了解这些风险，并愿意继续',
-  'auto.confirm.enable': '启用自动审查',
 } satisfies Record<string, string>
 
 /** Current-session popup-gate key union. */
@@ -77,10 +75,6 @@ export const accessEn = {
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.',
-  'auto.confirm.title': 'Enable Auto review (experimental)?',
-  'auto.confirm.description': 'Auto review runs without a sandbox. Before every native tool call and PTC inner call, the same model as the current agent reviews whether to allow it; you approve or reject each call it denies. This feature is experimental, can falsely allow or deny actions, and uses additional tokens.',
-  'auto.confirm.acknowledge': 'I understand these risks and want to continue',
-  'auto.confirm.enable': 'Enable Auto review',
 } satisfies Record<PermissionAccessKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -97,6 +91,7 @@ export const ja = {
   'confirm.acknowledge': 'リスクを理解し、続行します',
   'confirm.cancel': 'キャンセル',
   'confirm.enable': 'フルアクセスを有効にする',
+  'auto.label': '自動認可レビュー',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -113,6 +108,7 @@ export const es = {
   'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
   'confirm.cancel': 'Cancelar',
   'confirm.enable': 'Habilitar acceso completo',
+  'auto.label': 'Auto review',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -129,6 +125,7 @@ export const fr = {
   'confirm.acknowledge': 'Je comprends les risques et je veux continuer',
   'confirm.cancel': 'Annuler',
   'confirm.enable': "Activer l'accès complet",
+  'auto.label': 'Auto review',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -145,6 +142,7 @@ export const de = {
   'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
   'confirm.cancel': 'Abbrechen',
   'confirm.enable': 'Aktivieren Sie Vollzugriff',
+  'auto.label': 'Auto review',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -161,6 +159,7 @@ export const ru = {
   'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
   'confirm.cancel': 'Отмена',
   'confirm.enable': 'Включить полный доступ',
+  'auto.label': 'Auto review',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -177,6 +176,7 @@ export const pt = {
   'confirm.acknowledge': 'Entendo os riscos e quero continuar',
   'confirm.cancel': 'Cancelar',
   'confirm.enable': 'Ativar acesso total',
+  'auto.label': 'Auto review',
 } satisfies Record<keyof typeof en, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -194,10 +194,6 @@ export const accessJa = {
   'auto.label': '自動認可レビュー',
   'auto.badge': 'EXP',
   'auto.description': 'すべてのネイティブツール呼び出しと PTC 内部呼び出しを実験的な同一モデルでレビューしたうえで、サンドボックスなしで実行します。',
-  'auto.confirm.title': '自動認可レビュー（実験的）を有効にしますか？',
-  'auto.confirm.description': '自動認可レビューはサンドボックスなしで実行されます。ネイティブツール呼び出しと PTC 内部呼び出しのたびに、現在のエージェントと同じモデルが許可可否をレビューし、拒否された呼び出しはあなたが承認または却下します。この機能は実験的であり、操作を誤って許可・拒否する可能性があり、追加のトークンを消費します。',
-  'auto.confirm.acknowledge': 'これらのリスクを理解し、続行します',
-  'auto.confirm.enable': '自動認可レビューを有効にする',
 } satisfies Record<keyof typeof accessEn, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -215,10 +211,6 @@ export const accessEs = {
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Ejecute sin una zona de pruebas después de una revisión experimental del mismo modelo de cada llamada de herramienta nativa y llamada interna PTC.',
-  'auto.confirm.title': '¿Habilitar Auto review (experimental)?',
-  'auto.confirm.description': 'Auto review se ejecuta sin zona de pruebas. Antes de cada llamada a la herramienta nativa y llamada interna PTC, el mismo modelo que el agente actual revisa si se permite; usted aprueba o rechaza cada llamada que rechaza. Esta característica es experimental, puede permitir o denegar acciones falsamente y utiliza tokens adicionales.',
-  'auto.confirm.acknowledge': 'Entiendo estos riesgos y quiero continuar',
-  'auto.confirm.enable': 'Habilitar Auto review',
 } satisfies typeof accessEn
 
 /** French dictionary, checked against the English keys. */
@@ -236,10 +228,6 @@ export const accessFr = {
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': "Exécutez sans bac à sable après un examen expérimental sur le même modèle de chaque appel d'outil natif et appel interne PTC.",
-  'auto.confirm.title': 'Activer Auto review (expérimental) ?',
-  'auto.confirm.description': "Auto review fonctionne sans bac à sable. Avant chaque appel d'outil natif et appel interne PTC, le même modèle que l'agent actuel vérifie s'il doit l'autoriser ; vous approuvez ou rejetez chaque appel qu'il refuse. Cette fonctionnalité est expérimentale, peut autoriser ou refuser à tort des actions et utilise des jetons supplémentaires.",
-  'auto.confirm.acknowledge': 'Je comprends ces risques et je veux continuer',
-  'auto.confirm.enable': 'Activer Auto review',
 } satisfies typeof accessEn
 
 /** German dictionary, checked against the English keys. */
@@ -257,10 +245,6 @@ export const accessDe = {
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Ausführung ohne Sandbox nach einer experimentellen, modellgleichen Überprüfung jedes nativen Toolaufrufs und PTC-Innenaufrufs.',
-  'auto.confirm.title': 'Auto review aktivieren (experimentell)?',
-  'auto.confirm.description': 'Auto review läuft ohne Sandbox. Vor jedem nativen Tool-Aufruf und PTC-Innenaufruf überprüft dasselbe Modell wie der aktuelle Agent, ob dies zulässig ist. Sie genehmigen oder lehnen jeden abgelehnten Aufruf ab. Diese Funktion ist experimentell, kann Aktionen fälschlicherweise zulassen oder verweigern und verwendet zusätzliche Token.',
-  'auto.confirm.acknowledge': 'Ich verstehe diese Risiken und möchte weitermachen',
-  'auto.confirm.enable': 'Aktivieren Sie Auto review',
 } satisfies typeof accessEn
 
 /** Russian dictionary, checked against the English keys. */
@@ -278,10 +262,6 @@ export const accessRu = {
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Запуск без песочницы после экспериментальной проверки одной и той же модели каждого вызова встроенного инструмента и внутреннего вызова PTC.',
-  'auto.confirm.title': 'Включить Auto review (экспериментально)?',
-  'auto.confirm.description': 'Auto review работает без песочницы. Перед каждым вызовом собственного инструмента и внутренним вызовом PTC та же модель, что и текущий агент, проверяет, разрешить ли это; вы одобряете или отклоняете каждый вызов, который он отклоняет. Эта функция является экспериментальной, может ошибочно разрешать или запрещать действия и использует дополнительные токены.',
-  'auto.confirm.acknowledge': 'Я понимаю эти риски и хочу продолжить',
-  'auto.confirm.enable': 'Включить Auto review',
 } satisfies typeof accessEn
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -299,8 +279,4 @@ export const accessPt = {
   'auto.label': 'Auto review',
   'auto.badge': 'EXP',
   'auto.description': 'Execute sem um sandbox após uma revisão experimental do mesmo modelo de cada chamada de ferramenta nativa e PTC chamada interna.',
-  'auto.confirm.title': 'Ativar Auto review (experimental)?',
-  'auto.confirm.description': 'Auto review é executado sem sandbox. Antes de cada chamada de ferramenta nativa e chamada interna PTC, o mesmo modelo do agente atual analisa se deve permitir isso; você aprova ou rejeita cada chamada negada. Este recurso é experimental, pode permitir ou negar ações falsamente e usa tokens adicionais.',
-  'auto.confirm.acknowledge': 'Entendo esses riscos e quero continuar',
-  'auto.confirm.enable': 'Ativar Auto review',
 } satisfies typeof accessEn

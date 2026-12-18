@@ -28,7 +28,10 @@ export interface PresetOption {
 export interface PermissionCatalog {
   /** Every currently selectable preset, in contribution order. */
   options: PresetOption[]
-  /** Configured presets eligible as defaults for future sessions. */
+  /**
+   * Presets eligible as defaults for future sessions: configured presets in
+   * declaration order, followed by live `auto` while its integration is present.
+   */
   defaultOptions: PresetOption[]
   /** Effective default when the Config field is omitted. */
   defaultPreset: string

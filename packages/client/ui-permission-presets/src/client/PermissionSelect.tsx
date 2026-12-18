@@ -106,12 +106,11 @@ export function PermissionSelect({
     setConfirmation(null)
   }, [])
 
-  // The dialog opens only for the two presets that need a risk acknowledgement.
-  const confirmationPreset = confirmation === AUTO_REVIEW ? AUTO_REVIEW : FULL_ACCESS
+  // Full access keeps its explicit risk gate; Auto review is enabled silently.
   const confirmSelection = useCallback((): void => {
     closeConfirmation()
-    submit(confirmationPreset)
-  }, [closeConfirmation, confirmationPreset, submit])
+    submit(FULL_ACCESS)
+  }, [closeConfirmation, submit])
 
   const closeMenu = useCallback((): void => { setOpen(false) }, [])
 
@@ -120,7 +119,7 @@ export function PermissionSelect({
     if (selection === undefined) return
     setOpen(false)
     if (id === selection.currentValue) return
-    if (id === FULL_ACCESS || id === AUTO_REVIEW) {
+    if (id === FULL_ACCESS) {
       setAcknowledged(false)
       setConfirmation(id)
       return
@@ -156,19 +155,6 @@ export function PermissionSelect({
   })
 
 
-  const confirmationTitle = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.title')
-    : t('confirm.title')
-  const confirmationDescription = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.description')
-    : t('confirm.description')
-  const confirmationAcknowledge = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.acknowledge')
-    : t('confirm.acknowledge')
-  const confirmationEnable = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.enable')
-    : t('confirm.enable')
-
   return (
     <>
       <Menu
@@ -201,12 +187,12 @@ export function PermissionSelect({
       {confirmation !== null && (
         <RiskConfirmation
           open
-          title={confirmationTitle}
-          description={confirmationDescription}
-          acknowledgeLabel={confirmationAcknowledge}
+          title={t('confirm.title')}
+          description={t('confirm.description')}
+          acknowledgeLabel={t('confirm.acknowledge')}
           cancelLabel={t('confirm.cancel')}
           closeLabel={t('close')}
-          confirmLabel={confirmationEnable}
+          confirmLabel={t('confirm.enable')}
           acknowledged={acknowledged}
           disabled={locked}
           onAcknowledgedChange={setAcknowledged}

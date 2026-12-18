@@ -140,7 +140,7 @@ describe('PermissionSelect', () => {
     await act(async () => {})
   })
 
-  it('marks Auto experimental and uses the current-session risk copy', async () => {
+  it('marks Auto experimental and enables it silently without a confirmation', async () => {
     const { select, selection } = setup()
     fireEvent.click(trigger())
     const autoOption = screen.getByRole('menuitem', { name: '自动审查 EXP' })
@@ -150,11 +150,7 @@ describe('PermissionSelect', () => {
       .not.toBe(screen.getByRole('menuitem', { name: '完全权限' }).querySelector('svg')!.innerHTML)
     fireEvent.click(autoOption)
 
-    const dialog = screen.getByRole('dialog', { name: '确认启用自动审查（实验）？' })
-    expect(dialog.textContent).toContain('不使用沙箱')
-    expect(dialog.textContent).toContain('误放行或误拒绝')
-    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
-    fireEvent.click(screen.getByRole('button', { name: '启用自动审查' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(select).toHaveBeenCalledExactlyOnceWith('auto')
     act(() => { selection.set({ value: { currentValue: 'auto' } }) })
     await act(async () => {})
@@ -186,34 +182,23 @@ describe('PermissionSelect', () => {
     expect(missingSelection.view.container.innerHTML).toBe('')
   })
 
-  it('revokes Auto confirmation and its optimistic label when the catalog withdraws it', async () => {
+  it('submits Auto silently and clears its optimistic label when the catalog withdraws it', async () => {
     const submitted = Promise.withResolvers<boolean>()
     const { catalog, select, selection } = setup({ select: () => submitted.promise })
     const withoutAuto = { ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') }
-    const chooseAuto = () => {
+    try {
       fireEvent.click(trigger())
       fireEvent.click(screen.getByRole('menuitem', { name: '自动审查 EXP' }))
-    }
-    try {
-      chooseAuto()
-      fireEvent.click(screen.getByRole('checkbox'))
-      act(() => { catalog.set({ value: withoutAuto }) })
       expect(screen.queryByRole('dialog')).toBeNull()
-      expect(select).not.toHaveBeenCalled()
-      expect(trigger().disabled).toBe(false)
-
-      act(() => { catalog.set({ value: CATALOG }) })
-      expect(screen.queryByRole('dialog')).toBeNull()
-      chooseAuto()
-      expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
-      fireEvent.click(screen.getByRole('checkbox'))
-      fireEvent.click(screen.getByRole('button', { name: '启用自动审查' }))
       expect(select).toHaveBeenCalledExactlyOnceWith('auto')
       expect(trigger().textContent).toBe('自动审查')
+      act(() => { catalog.set({ value: withoutAuto }) })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(trigger().textContent).toBe('工作区内修改')
+      expect(trigger().disabled).toBe(true)
 
       act(() => {
         selection.set({ value: { currentValue: 'danger-full-access' } })
-        catalog.set({ value: withoutAuto })
       })
       expect(trigger().textContent).toBe('完全权限')
       expect(trigger().disabled).toBe(true)
