@@ -13,6 +13,36 @@ import {
 /** localStorage key of the saved sidebar and right panel widths. */
 export const LAYOUT_WIDTHS_STORAGE_KEY = 'dsh.layout.widths'
 
+/** Legacy browser-local key that held only the sidebar width before upstream persistence existed. */
+export const LEGACY_SIDEBAR_WIDTH_STORAGE_KEY = 'dsh.layout.sidebar-width.v1'
+
+/**
+ * Fold a sidebar width saved under the legacy key into the current widths
+ * store, then drop the legacy entry. A valid legacy value wins over the saved
+ * sidebar width; the saved right panel width is kept.
+ * @param target - persisted widths store.
+ */
+export function migrateLegacySidebarWidth(target: SnapshotStore<unknown>): void {
+  if (typeof localStorage === 'undefined') return
+  let raw: string | null
+  try {
+    raw = localStorage.getItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY)
+  } catch (_storageUnavailable) {
+    return
+  }
+  if (raw === null) return
+  const px = Number(raw)
+  if (!Number.isFinite(px) || px <= 0) return
+  const current = target.getSnapshot()
+  const base = typeof current === 'object' && current !== null ? current as Record<string, unknown> : {}
+  target.set({ ...base, sidebar: clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX) })
+  try {
+    localStorage.removeItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY)
+  } catch (_storageUnavailable) {
+    // Storage failures only leave the legacy entry behind; the value is already restored.
+  }
+}
+
 /**
  * Layout preferences. Only the sidebar and right panel widths survive a
  * reload; responsive concessions never rewrite widths, and the right panel's

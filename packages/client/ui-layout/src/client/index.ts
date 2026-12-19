@@ -18,7 +18,7 @@ import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-clie
 import type { PanelInfo } from './service.ts'
 import { AppFrame } from './AppFrame.tsx'
 import type { AppFrameInjected } from './AppFrame.tsx'
-import { createLayoutStore, LAYOUT_WIDTHS_STORAGE_KEY, saveLayoutWidths } from './stores.ts'
+import { createLayoutStore, LAYOUT_WIDTHS_STORAGE_KEY, migrateLegacySidebarWidth, saveLayoutWidths } from './stores.ts'
 import { LayoutController } from './service.ts'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { en, ja, es, fr, de, ru, pt, zh } from './shortcut-locales.ts'
@@ -182,6 +182,7 @@ export function apply(ctx: ClientContext): void {
       },
     }
     const savedWidths = createSnapshotStore<unknown>(null, { persist: { name: LAYOUT_WIDTHS_STORAGE_KEY } })
+    migrateLegacySidebarWidth(savedWidths)
     const handle = createLayoutStore(savedWidths.getSnapshot())
     const instance = handle.create()
     const store: typeof handle = { ...handle, create: () => instance }

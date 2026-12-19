@@ -12,7 +12,7 @@ import { apply as themeApply, inject as themeInject, ThemeRuntime } from '@deeps
 import { apply, inject, LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { apply as nodeApply } from '@deepseek-ai/dsh-client-ui-layout'
 import type { MainPanelId } from '../src/client/service.ts'
-import { LAYOUT_WIDTHS_STORAGE_KEY, type createLayoutStore } from '../src/client/stores.ts'
+import { LAYOUT_WIDTHS_STORAGE_KEY, LEGACY_SIDEBAR_WIDTH_STORAGE_KEY, type createLayoutStore } from '../src/client/stores.ts'
 import { ShortcutRegistry } from '../../shortcuts/src/client/registry.ts'
 
 const owners = new Set<Fiber>()
@@ -170,6 +170,30 @@ describe('ui-layout client apply', () => {
     await reloaded.await()
     const restored = (slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>).create()
     expect(restored.getSnapshot().layoutInfo).toMatchObject({ sidebar: 280, rightbar: 820 })
+  })
+
+  it('migrates a sidebar width saved under the legacy key', async () => {
+    localStorage.setItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY, '328')
+    localStorage.setItem(LAYOUT_WIDTHS_STORAGE_KEY, JSON.stringify({ sidebar: 280, rightbar: 702 }))
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const instance = (slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>).create()
+    expect(instance.getSnapshot().layoutInfo).toMatchObject({ sidebar: 328, rightbar: 702 })
+    expect(localStorage.getItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY)).toBeNull()
+    expect(JSON.parse(localStorage.getItem(LAYOUT_WIDTHS_STORAGE_KEY) ?? 'null')).toEqual({ sidebar: 328, rightbar: 702 })
+    await fiber.dispose()
+  })
+
+  it('clamps a legacy sidebar width into the drag range', async () => {
+    localStorage.setItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY, '9999')
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const instance = (slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>).create()
+    expect(instance.getSnapshot().layoutInfo.sidebar).toBe(420)
+    expect(localStorage.getItem(LEGACY_SIDEBAR_WIDTH_STORAGE_KEY)).toBeNull()
+    await fiber.dispose()
   })
 
   it('theme presenter applies the initial snapshot, follows theme/change, and unwinds on dispose', async () => {
