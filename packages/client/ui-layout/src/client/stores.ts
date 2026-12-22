@@ -58,6 +58,12 @@ type LayoutState = {
 
 type LayoutInfo = {
   sidebar: number
+  /**
+   * Last positive sidebar width in px. Collapsing the sidebar sets `sidebar`
+   * to 0 but keeps this preference, so reopening and reloading restore the
+   * dragged width instead of the contract default.
+   */
+  sidebarPreference: number
   /** Last positive frame measurement; window width bootstraps the first render. */
   viewportWidth: number
   narrowExpanded: boolean
@@ -131,11 +137,11 @@ function restoreWidths(saved: unknown): LayoutWidths {
 
 /**
  * Create the layout panel store handle. For the sidebar the preference IS the
- * width, so closing it forgets its drag width — reopening restores the contract
- * default. The right panel initializes at 45% of the frame on first opening
- * and keeps that px preference across resizes and close. Drag writes clamp to
- * the current frame's range. Narrow sidebar toggles change only the expansion
- * override; opening the right panel clears that override.
+ * width: closing it keeps the last dragged width, so reopening and reloading
+ * restore that width. The right panel initializes at 45% of the frame on first
+ * opening and keeps that px preference across resizes and close. Drag writes
+ * clamp to the current frame's range. Narrow sidebar toggles change only the
+ * expansion override; opening the right panel clears that override.
  * @param saved - widths previously written by {@link saveLayoutWidths}, unvalidated; omitted starts from the defaults.
  * @returns the store handle (spec + type + identity + factory in one).
  */
@@ -146,6 +152,7 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
       panelInfo: { activePanelId: null },
       layoutInfo: {
         sidebar: widths.sidebar,
+        sidebarPreference: widths.sidebar,
         viewportWidth: window.innerWidth,
         narrowExpanded: false,
         rightbar: widths.rightbar,
@@ -167,14 +174,16 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
       },
       setSidebar: (d, px: number) => {
         d.layoutInfo.rightbarInstant = false
-        d.layoutInfo.sidebar = clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX)
+        const width = clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX)
+        d.layoutInfo.sidebar = width
+        d.layoutInfo.sidebarPreference = width
       },
       // Narrow toggles flip only the override: the width preference survives
       // untouched, so re-widening restores the pre-squeeze layout.
       toggleSidebar: (d) => {
         d.layoutInfo.rightbarInstant = false
         if (d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) d.layoutInfo.narrowExpanded = !d.layoutInfo.narrowExpanded
-        else d.layoutInfo.sidebar = d.layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : 0
+        else d.layoutInfo.sidebar = d.layoutInfo.sidebar === 0 ? d.layoutInfo.sidebarPreference : 0
       },
       // Crossing the breakpoint in either direction drops the override: the
       // narrow default is auto-collapsed, the wide state is the preference.
@@ -232,7 +241,8 @@ export function saveLayoutWidths(instance: ObservableSnapshot<LayoutState>, targ
     const next = instance.getSnapshot().layoutInfo
     // Filling null with the first-open default is not a resize.
     const resized = rightbar !== null && next.rightbar !== rightbar
-    const widths = { sidebar: next.sidebar, rightbar: resized ? next.rightbar : saved.rightbar }
+    // Collapsing the sidebar (0) keeps the last dragged width as the preference.
+    const widths = { sidebar: next.sidebarPreference, rightbar: resized ? next.rightbar : saved.rightbar }
     rightbar = next.rightbar
     if (widths.sidebar === saved.sidebar && widths.rightbar === saved.rightbar) return
     saved = widths
