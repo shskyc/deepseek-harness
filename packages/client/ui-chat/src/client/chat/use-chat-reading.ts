@@ -112,7 +112,8 @@ export class ChatReading {
     const landing = this.viewport.scrollToBottom(this.follow, behavior)
     if (landing === null) return
     this.cancelPending()
-    this.commit(landing, true, this.viewport.latestTurn, true, true)
+    this.commit(landing, true, this.state.activeTurn ?? this.viewport.latestTurn, true, true)
+    this.refreshActiveTurn()
   }
 
   /**
@@ -136,7 +137,8 @@ export class ChatReading {
       follow: this.follow,
       landedAtTail: (landing) => {
         this.cancelPending()
-        this.commit(landing, true, this.viewport.latestTurn, true, true)
+        this.commit(landing, true, this.state.activeTurn ?? this.viewport.latestTurn, true, true)
+        this.refreshActiveTurn()
       },
       pending: () => this.pending || this.holding,
     })
@@ -332,10 +334,6 @@ export class ChatReading {
   /** Resolve the active turn from tail ownership or a coalesced reading-line probe. */
   refreshActiveTurn(): void {
     if (this.pending || this.holding) return
-    if (this.state.followingTail) {
-      this.publish({ ...this.state, initialized: true, activeTurn: this.viewport.latestTurn })
-      return
-    }
     if (this.probeFrame !== null) return
     if (typeof requestAnimationFrame !== 'function') this.probe()
     else this.probeFrame = requestAnimationFrame(this.probe)
@@ -396,7 +394,7 @@ export class ChatReading {
     if (this.pending) return
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
-    const activeTurn = this.follow.nearBottom(scroll.metrics) ? this.viewport.latestTurn : this.viewport.readVisibleTurn(scroll.metrics)
+    const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.viewport.latestTurn
     this.updateEdge(scroll.metrics)
     this.publish({ ...this.state, initialized: true, activeTurn })
   }
@@ -429,7 +427,7 @@ export class ChatReading {
       position = followingTail ? null : this.viewport.capturePosition()
       this.viewport.acknowledge(scroll.metrics)
       if (followingTail || position !== null) this.store.save(position)
-      const activeTurn = this.follow.nearBottom(scroll.metrics) ? this.viewport.latestTurn : this.viewport.readVisibleTurn(scroll.metrics)
+      const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.viewport.latestTurn
       this.publish({ ...this.state, initialized: true, followingTail, activeTurn })
       if (!followingTail) this.viewport.rememberReadingAnchor()
     }

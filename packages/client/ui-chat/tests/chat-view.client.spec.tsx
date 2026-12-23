@@ -4771,7 +4771,7 @@ describe('ChatView', () => {
     ])
   })
 
-  it('pinned dynamic-height updates select the latest Turn without reading row geometry', async () => {
+  it('pinned dynamic-height updates resolve the topmost visible Turn', async () => {
     let notify: (() => void) | undefined
     let nextFrame = 0
     const frames = new Map<number, FrameRequestCallback>()
@@ -4826,8 +4826,7 @@ describe('ChatView', () => {
     })
 
     expect(scroller.scrollTop).toBe(900)
-    expect(view.getByRole('button', { name: '跳转到第 2 轮' }).getAttribute('aria-current')).toBe('true')
-    expect(rect).not.toHaveBeenCalled()
+    expect(view.getByRole('button', { name: '跳转到第 1 轮' }).getAttribute('aria-current')).toBe('true')
   })
 
   it('entering the at-bottom threshold does not snap the remaining scroll distance', () => {

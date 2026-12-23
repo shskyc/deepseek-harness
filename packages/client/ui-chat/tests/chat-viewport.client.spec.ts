@@ -216,11 +216,19 @@ it('uses outer group geometry and counts every Turn with any visible pixel', () 
 it('ignores transcript rows hidden behind the composer overlay', () => {
   const h = fixture()
   h.viewport.detach()
+  const wrapper = document.createElement('div')
+  wrapper.dataset.conversationScroll = ''
+  wrapper.getBoundingClientRect = () => new DOMRect(0, 0, 500, 300)
+  h.column.replaceWith(wrapper)
+  wrapper.append(h.column)
   const composer = document.createElement('div')
   composer.dataset.composerSeat = ''
   composer.getBoundingClientRect = () => new DOMRect(0, 150, 500, 150)
-  h.column.append(composer)
-  h.viewport.attach(h.column, h.column)
+  wrapper.append(composer)
+  Object.defineProperties(wrapper, {
+    clientHeight: { value: 300 }, scrollHeight: { value: 2_000 },
+  })
+  h.viewport.attach(wrapper, h.column)
   const first = h.row(h.column, 'first', 0)
   first.dataset.chatTurn = '1'
   const second = h.row(h.column, 'second', 160)
