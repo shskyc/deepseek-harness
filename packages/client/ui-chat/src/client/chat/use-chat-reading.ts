@@ -244,13 +244,13 @@ export class ChatReading {
     if (!scroll.movedByReader && (this.pending || this.holding || selecting)) return
     const heldGesture = this.holding
     if (scroll.movedByReader) this.holdUntil = 0
-    // A pointer/touch gesture's first upward scroll owns the viewport before the sample interval.
+    // A pointer/touch gesture's first upward scroll owns the viewport before the sample interval,
+    // while still sampling its landing so the active Turn and window follow the reader.
     if (heldGesture && scroll.movedByReader && scroll.movedAwayFromBottom === true) {
       this.pendingAwayFromBottom = false
       this.cancelPending()
       this.viewport.rememberReadingAnchor()
       this.publish({ ...this.state, followingTail: false, readDirection: 'previous' })
-      return
     }
     if (!scroll.movedByReader && this.state.followingTail && !selecting) {
       this.followTail()

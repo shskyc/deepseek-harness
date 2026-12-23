@@ -5209,4 +5209,69 @@ describe('ChatView sliding turn window', () => {
     fireEvent.wheel(scroller, { deltaY: -10 })
     await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(4) })
   })
+
+  it('loads the outlined turn before the window after wheel-scrolling to the top', async () => {
+    const nodes = [34, 35, 36].flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes }, { hasMore: true })
+    h.setOutline(Array.from({ length: 36 }, (_, index) => ({
+      turn: index + 1,
+      seq: (index + 1) * 10 - 2,
+      prompt: `prompt ${String(index + 1)}`,
+      response: '',
+    })))
+    const view = render(<h.ChatView {...h.props} />)
+    await view.findByRole('button', { name: '跳转到第 36 轮' })
+    const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+    installScrollMetrics(scroller, 1_200, 300)
+    scroller.scrollTop = 900
+    fireEvent.scroll(scroller)
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[data-chat-turn]')]
+    for (const [index, row] of rows.entries()) {
+      row.getBoundingClientRect = () => new DOMRect(0, index * 100 - scroller.scrollTop, 500, 100)
+    }
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 300)
+    fireEvent.wheel(scroller, { deltaY: -10 })
+    scroller.scrollTop = 0
+    fireEvent.scroll(scroller)
+    fireEvent(scroller, new Event('scrollend'))
+    await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(328) })
+  })
+
+  it.each(['wheel', 'pointer'] as const)(
+    'reveals the previous loaded turn when scrolling to the top by %s',
+    async (device) => {
+      const nodes = [33, 34, 35, 36].flatMap(turn => [
+        userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+        assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+      ])
+      const h = makeHarness({ nodes })
+      const view = render(<h.ChatView {...h.props} />)
+      await waitFor(() => { expect(view.queryByText('prompt 33')).toBeNull() })
+      const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+      installScrollMetrics(scroller, 1_200, 300)
+      scroller.scrollTop = 900
+      fireEvent.scroll(scroller)
+      const rows = [...view.container.querySelectorAll<HTMLElement>('[data-chat-turn]')]
+      for (const [index, row] of rows.entries()) {
+        row.getBoundingClientRect = () => new DOMRect(0, index * 100 - scroller.scrollTop, 500, 100)
+      }
+      scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 300)
+      if (device === 'wheel') {
+        fireEvent.wheel(scroller, { deltaY: -10 })
+      } else {
+        fireEvent.pointerDown(scroller)
+      }
+      scroller.scrollTop = 0
+      fireEvent.scroll(scroller)
+      fireEvent(scroller, new Event('scrollend'))
+      if (device === 'pointer') fireEvent.pointerUp(scroller)
+      await waitFor(() => { expect(view.getByText('prompt 33')).toBeTruthy() })
+      expect(view.getByText('prompt 34')).toBeTruthy()
+      expect(view.getByText('prompt 35')).toBeTruthy()
+      expect(view.queryByText('prompt 36')).toBeNull()
+    },
+  )
 })
