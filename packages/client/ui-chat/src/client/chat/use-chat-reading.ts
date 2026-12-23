@@ -22,6 +22,8 @@ export interface ChatReadingState {
   /** Whether the scrollport is currently at its start/end; drives window edge loading without a Turn change. */
   readonly atTop?: boolean
   readonly atBottom?: boolean
+  /** Monotonic reader input/scroll serial; lets window sliding consume each input once. */
+  readonly readerSerial?: number
 }
 
 /** Settled reader position delivered to history-navigation policy. */
@@ -43,6 +45,7 @@ export class ChatReading {
   /** The pending reader movement was toward earlier content; a later clamp cannot re-lock follow. */
   private pendingAwayFromBottom = false
   private gestureHeld = false
+  private readerSerial = 0
 
   constructor(
     private readonly viewport: ChatViewport,
@@ -160,10 +163,15 @@ export class ChatReading {
     this.interruptFollow()
     if (intent === 'awayFromBottom') {
       this.gestureHeld = false
+      this.readerSerial += 1
       this.holdUntil = 0
       this.pendingAwayFromBottom = false
       const scroll = this.viewport.readScroll()
-      if (scroll === null || scroll.metrics.floor <= 0.5) return
+      if (scroll === null || scroll.metrics.floor <= 0.5) {
+        // Still publish the input serial so a short sliding window can consume the gesture.
+        if (scroll !== null) this.publish({ ...this.state })
+        return
+      }
       this.cancelPending()
       this.viewport.rememberReadingAnchor()
       // At the top no scroll event follows an upward wheel; resolve the visible Turn now so the
@@ -186,6 +194,7 @@ export class ChatReading {
     }
     if (intent === 'towardBottom') {
       this.gestureHeld = false
+      this.readerSerial += 1
       this.holdUntil = 0
       const scroll = this.viewport.readScroll()
       if (scroll === null) {
@@ -279,7 +288,10 @@ export class ChatReading {
     // A clamp or layout movement during reader input is not proof the reader returned to the tail.
     if (!scroll.movedByReader && (this.pending || this.holding || selecting)) return
     const heldGesture = this.gestureHeld
-    if (scroll.movedByReader) this.holdUntil = 0
+    if (scroll.movedByReader) {
+      this.readerSerial += 1
+      this.holdUntil = 0
+    }
     this.updateEdge(scroll.metrics)
     // A pointer/touch gesture's first upward scroll owns the viewport before the sample interval,
     // while still sampling its landing so the active Turn and window follow the reader.
@@ -382,12 +394,14 @@ export class ChatReading {
   }
 
   private publish(state: ChatReadingState): void {
+    state = { ...state, readerSerial: this.readerSerial }
     const wasFollowing = this.state.followingTail
     const previousDirection = this.state.readDirection ?? null
     const nextDirection = state.readDirection ?? null
     this.follow.setFollowing(state.followingTail)
     if (state.initialized === this.state.initialized && state.followingTail === this.state.followingTail
       && state.activeTurn === this.state.activeTurn && previousDirection === nextDirection
+      && state.readerSerial === this.state.readerSerial
       && (state.atTop ?? false) === (this.state.atTop ?? false)
       && (state.atBottom ?? false) === (this.state.atBottom ?? false)) return
     this.state = state
@@ -462,6 +476,7 @@ export function useChatReading(
     initialized: false,
     followingTail: store.read() === null,
     activeTurn: initialTurn,
+    readerSerial: 0,
   }))
   const follow = useScrollFollow(state.followingTail, FOLLOW_THRESHOLD + 1)
   const [reading] = useState(() => new ChatReading(viewport, store, state, setState, follow))

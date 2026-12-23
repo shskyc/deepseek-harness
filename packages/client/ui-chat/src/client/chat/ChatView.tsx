@@ -294,6 +294,7 @@ export function ChatView({
   const loadingTurnRef = useRef<number | null>(null)
   const requestedTurnRef = useRef<string | null>(null)
   const pendingNavigateRef = useRef<number | null>(null)
+  const lastWindowShiftRef = useRef<{ readonly serial: number; readonly direction: 'previous' | 'next' } | null>(null)
   const [loadingTurn, setLoadingTurn] = useState<number | null>(null)
   useLayoutEffect(() => {
     if (!scroll.initialized) return
@@ -312,22 +313,26 @@ export function ChatView({
     const direction = scroll.readDirection ?? null
     if (active === null || direction === null) return
     const around = windowTurnsAround(loadedTurns, effectiveCenter)
-    const scroller = scroll.listRef.current?.closest('[data-conversation-scroll]') ?? null
+    const list = scroll.listRef.current
+    const scroller = list?.closest('[data-conversation-scroll]') ?? list ?? null
     const atTop = scroller !== null && scroller.scrollTop <= 0.5
     const atBottom = scroller !== null
       && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 0.5
-    const reached = direction === 'previous'
-      ? active === around[0] || atTop
-      : active === around.at(-1) || atBottom
+    // Shift only when the reader reaches the physical edge of the mounted window; using the
+    // active Turn alone cascades to turn 1 / the last turn whenever three short Turns fit.
+    const reached = direction === 'previous' ? atTop : atBottom
     const targetTurn = direction === 'previous' ? around[0] : around.at(-1)
-    if (reached && targetTurn !== undefined && turnWindow.center !== targetTurn) {
-      // The old reading row may be trimmed by this shift; capture where the reader is now.
-      scroll.rememberReadingAnchor()
-      setTurnWindow({ ready: true, center: targetTurn })
-    }
+    if (!reached || targetTurn === undefined || turnWindow.center === targetTurn) return
+    const serial = scroll.readerSerial ?? 0
+    const last = lastWindowShiftRef.current
+    if (last !== null && last.serial === serial && last.direction === direction) return
+    lastWindowShiftRef.current = { serial, direction }
+    // The old reading row may be trimmed by this shift; capture where the reader is now.
+    scroll.rememberReadingAnchor()
+    setTurnWindow({ ready: true, center: targetTurn })
   }, [
     scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection,
-    scroll.atTop, scroll.atBottom, scroll.rememberReadingAnchor,
+    scroll.atTop, scroll.atBottom, scroll.readerSerial, scroll.rememberReadingAnchor,
     turnWindow, effectiveCenter, loadedTurns, latestLoadedTurn, scroll.listRef,
   ])
   useEffect(() => {

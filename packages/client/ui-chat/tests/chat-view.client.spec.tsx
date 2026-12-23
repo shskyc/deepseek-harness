@@ -5338,4 +5338,32 @@ describe('ChatView sliding turn window', () => {
       expect(view.queryByText('prompt 36')).toBeNull()
     },
   )
+
+  it('slides one window step per wheel even when three short Turns fit the viewport', async () => {
+    const nodes = [1, 2, 3, 4, 5, 6].flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes })
+    const view = render(<h.ChatView {...h.props} />)
+    await waitFor(() => { expect(view.queryByText('prompt 3')).toBeNull() })
+    const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+    const metrics = installScrollMetrics(scroller, 900, 300)
+    metrics.setLayout(900, 600)
+    fireEvent.scroll(scroller)
+    fireEvent.wheel(scroller, { deltaY: -10 })
+    metrics.setLayout(900, 0)
+    fireEvent.scroll(scroller)
+    fireEvent(scroller, new Event('scrollend'))
+    await waitFor(() => { expect(view.getByText('prompt 3')).toBeTruthy() })
+    // All three mounted Turns now fit in the viewport; one upward wheel must add only turn 2.
+    metrics.setLayout(200, 0)
+    fireEvent.scroll(scroller)
+    fireEvent.wheel(scroller, { deltaY: -10 })
+    await waitFor(() => { expect(view.getByText('prompt 2')).toBeTruthy() })
+    expect(view.queryByText('prompt 1')).toBeNull()
+    fireEvent.wheel(scroller, { deltaY: 10 })
+    await waitFor(() => { expect(view.getByText('prompt 5')).toBeTruthy() })
+    expect(view.queryByText('prompt 2')).toBeNull()
+  })
 })
