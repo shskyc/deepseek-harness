@@ -24,6 +24,8 @@ export interface ChatScrollInput extends ChatNavigationInput {
   /** A changed work-details preference resets fold reservations after the layout settles. */
   readonly transcriptView: TranscriptViewMode
   readonly loadedTurns: ReturnType<ChatSnapshot['navigation']['items']>
+  /** The mounted window still includes every loaded Turn through the latest (no trimmed tail). */
+  readonly tailMounted?: boolean
 }
 
 interface ChatScrollState extends ChatReadingState {
@@ -53,11 +55,12 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   const {
     isOpen, order, firstSeq, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running,
     deferCompletedTurns, loadedTurns, chatScroll, hasMore, loadingOlder, historyLoadStatus, autoHistory,
-    loadOlder, consumeOlder, loadThrough, transcriptView,
+    loadOlder, consumeOlder, loadThrough, transcriptView, tailMounted = true,
   } = input
   const { viewport, listRef, columnRef } = useChatViewport()
   const [historyInputHeld, setHistoryInputHeld] = useState(false)
   const { reading, state } = useChatReading(viewport, chatScroll, loadedTurns.at(-1)?.turn ?? null)
+  useLayoutEffect(() => { reading.setTailMounted(tailMounted) }, [reading, tailMounted])
   const navigationInput = useMemo(() => ({
     firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen,
     autoHistory: autoHistory ?? true, loadOlder, consumeOlder, loadThrough,

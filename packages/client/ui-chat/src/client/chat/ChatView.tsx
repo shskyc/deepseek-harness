@@ -289,6 +289,8 @@ export function ChatView({
     submissionId: visibleSubmissions.at(-1)?.requestId ?? null,
     submissionSteers: visibleSubmissions.at(-1)?.placement === 'steering',
     loadedTurns: visibleNavigationItems,
+    tailMounted: visibleTurnSet === null
+      || (latestLoadedTurn !== null && visibleTurnSet.has(latestLoadedTurn)),
     transcriptView,
   })
   const loadingTurnRef = useRef<number | null>(null)

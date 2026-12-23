@@ -46,6 +46,7 @@ export class ChatReading {
   private pendingAwayFromBottom = false
   private gestureHeld = false
   private readerSerial = 0
+  private tailMounted = true
 
   constructor(
     private readonly viewport: ChatViewport,
@@ -78,6 +79,13 @@ export class ChatReading {
    * @param store - scroll memory for the current Session.
    */
   setStore(store: PositionStore): void { this.store = store }
+
+  /**
+   * Tell the reading policy whether the mounted window still reaches the loaded tail.
+   * A sliding window's floor is not the conversation floor and must not re-lock follow.
+   * @param value - true when no loaded Turn after the window has been trimmed.
+   */
+  setTailMounted(value: boolean): void { this.tailMounted = value }
 
   /**
    * Connect history policy to settled reading observations.
@@ -307,7 +315,7 @@ export class ChatReading {
       this.sampled?.({ position: null, movedByReader: false, followingTail: true })
       return
     }
-    if (scroll.movedByReader && !selecting
+    if (scroll.movedByReader && !selecting && this.tailMounted
       && this.state.readDirection !== 'previous'
       && Math.abs(scroll.metrics.top - scroll.metrics.floor) < 1) {
       this.followTail()

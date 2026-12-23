@@ -5364,6 +5364,8 @@ describe('ChatView sliding turn window', () => {
     expect(view.queryByText('prompt 1')).toBeNull()
     fireEvent.wheel(scroller, { deltaY: 10 })
     await waitFor(() => { expect(view.getByText('prompt 5')).toBeTruthy() })
+    expect(view.getByText('prompt 3')).toBeTruthy()
     expect(view.queryByText('prompt 2')).toBeNull()
+    expect(view.queryByText('prompt 6')).toBeNull()
   })
 })
