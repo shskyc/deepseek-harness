@@ -32,6 +32,7 @@ interface ChatScrollState extends ChatReadingState {
   readonly busyTurn: number | null
   readonly navigateToTurn: ChatNavigation['navigateToTurn']
   readonly loadEarlier: ChatNavigation['loadEarlier']
+  readonly requestOlderWindow: ChatNavigation['requestOlderWindow']
   readonly historyInputHeld: boolean
   readonly historyProcessing: boolean
   readonly historyPending: boolean
@@ -50,15 +51,16 @@ interface ChatScrollState extends ChatReadingState {
 export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   const {
     isOpen, order, firstSeq, lastKey, lastIsUser, steeringId, submissionId, submissionSteers, running,
-    deferCompletedTurns, loadedTurns, chatScroll, hasMore, loadingOlder, historyLoadStatus,
+    deferCompletedTurns, loadedTurns, chatScroll, hasMore, loadingOlder, historyLoadStatus, autoHistory,
     loadOlder, consumeOlder, loadThrough, transcriptView,
   } = input
   const { viewport, listRef, columnRef } = useChatViewport()
   const [historyInputHeld, setHistoryInputHeld] = useState(false)
   const { reading, state } = useChatReading(viewport, chatScroll, loadedTurns.at(-1)?.turn ?? null)
   const navigationInput = useMemo(() => ({
-    firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough,
-  }), [firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough])
+    firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen,
+    autoHistory: autoHistory ?? true, loadOlder, consumeOlder, loadThrough,
+  }), [firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, autoHistory, loadOlder, consumeOlder, loadThrough])
   const { navigation, busyTurn, historyPending, historyProcessing } = useChatNavigation(viewport, reading, navigationInput)
   const content = useRef<{ input: ChatScrollInput; applied: ChatScrollInput | null; opened: boolean }>({
     input, applied: null, opened: false,
@@ -76,7 +78,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     const submissionInput = current.submissionId !== null && current.submissionId !== previous?.submissionId
       && current.submissionId !== previous?.steeringId
     const ownInput = (current.lastIsUser && current.lastKey !== previous?.lastKey) || steeringInput || submissionInput
-    if ((reading.pending || reading.holding) && !ownInput) return
+    if ((reading.pending || reading.holding || reading.selecting) && !ownInput) return
     content.current.applied = current
     if (current.isOpen && !content.current.opened) {
       content.current.opened = true
@@ -117,6 +119,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       },
       scrollEnd: (outer) => {
         reading.onScrollEnd(outer)
+        if (!reading.followingTail && !reading.pending && !reading.holding) viewport.reconcileReadingAnchor()
         navigation.requestHistoryCheck()
       },
       interact: () => { navigation.readerInteracted() },
@@ -126,15 +129,20 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
       },
       intent: (intent) => { cancelPendingFollow(); reading.onIntent(intent) },
       intentEnd: () => { reading.onIntentEnd() },
-      resize: () => {
+      resize: (composerOnly) => {
         if (!content.current.opened) return
         navigation.requestHistoryCheck()
         if (navigation.contentCommitted()) {
           navigation.reconcile()
-          return
+        } else {
+          if (!composerOnly && (!content.current.input.deferCompletedTurns || !viewport.motion.foldActive())) {
+            reading.onResize()
+          }
+          navigation.reconcile()
         }
-        if (!content.current.input.deferCompletedTurns || !viewport.motion.foldActive()) reading.onResize()
-        navigation.reconcile()
+        if (!reading.followingTail && !reading.pending && !reading.holding && !viewport.preserving) {
+          viewport.reconcileReadingAnchor()
+        }
       },
     })
     const disconnectReading = reading.connect((sample) => {
@@ -171,6 +179,9 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     if (layoutChanged) viewport.invalidate()
     viewport.reclaimBelow()
     processContent()
+    if (!reading.followingTail && !reading.pending && !reading.holding && !viewport.preserving) {
+      viewport.reconcileReadingAnchor()
+    }
     if (layoutChanged && content.current.opened) reading.refreshActiveTurn()
     if (content.current.opened) navigation.requestHistoryCheck()
   }, [
@@ -201,6 +212,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     listRef, columnRef, ...state, busyTurn, motion: viewport.motion,
     navigateToTurn: navigation.navigateToTurn,
     loadEarlier: navigation.loadEarlier,
+    requestOlderWindow: navigation.requestOlderWindow,
     historyPending,
     historyProcessing,
     historyInputHeld,

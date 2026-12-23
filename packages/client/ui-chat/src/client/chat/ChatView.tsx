@@ -1,9 +1,9 @@
 // An enclosing `[data-conversation-scroll]` owns scrolling when present;
 // otherwise this view owns it. Each row subscribes to one stable node key.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
-  NodeKey, RenderEntry,
+  GroupKey, NodeKey, RenderEntry,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -20,6 +20,9 @@ import { ChatAside } from './ChatAside.tsx'
 import { mergeTurnRailItems } from './turn-rail-items.ts'
 import { useTextInteraction } from './text-interaction.ts'
 import { useChatScroll } from './use-chat-scroll.ts'
+import {
+  filterChatFlowByTurns, windowTurnsAround,
+} from './visible-turns.ts'
 import { fileMediaUrl, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import css from './ChatView.module.css'
@@ -80,11 +83,24 @@ export function ChatView({
         ...(target.path === undefined ? {} : { path: resolveFilePath(target.path) }) } }
     }
   }), [getTriggerProps, resolveFilePath, sessionId])
-  const order = useChat(s => s.order)
+  const rawOrder = useChat(s => s.order)
   const groupedEntries = useConversation(snapshot => snapshot.views.grouped('chat')?.entries)
-  const entries = useMemo<readonly RenderEntry[]>(() => groupedEntries
-    ?? order.map(key => ({ kind: 'node', key: key as NodeKey })), [groupedEntries, order])
+  const grouped = useConversation(snapshot => snapshot.views.grouped('chat'))
   const nodeStore = useChat(s => s.nodes)
+  const turnOfNode = useCallback((key: string): number | undefined => {
+    const location = nodeStore.get(key)?.location
+    return location?.kind === 'turn' || location?.kind === 'step' ? location.turn.turn : undefined
+  }, [nodeStore])
+  const turnOfGroup = useCallback((key: string): number | undefined => {
+    const snapshot = grouped?.groupSource(key as GroupKey).getSnapshot()
+    if (snapshot === undefined) return undefined
+    const turn = (snapshot.data as { readonly turn?: unknown }).turn
+    if (typeof turn === 'number') return turn
+    const member = snapshot.members[0]?.key
+    return member === undefined ? undefined : turnOfNode(member)
+  }, [grouped, turnOfNode])
+  const rawEntries = useMemo<readonly RenderEntry[]>(() => groupedEntries
+    ?? rawOrder.map(key => ({ kind: 'node', key: key as NodeKey })), [groupedEntries, rawOrder])
   // A folded Conversation withholds inherited history: the Chat requests no older pages and shows no history control.
   const inheritedFolded = useConversation(snapshot => snapshot.inheritedHistoryFolded === true)
   const hasMore = useSession(s => s.hasMore) && !inheritedFolded
@@ -98,10 +114,46 @@ export function ChatView({
   // conversation snapshot never carries projection values). A folded
   // Conversation keeps the whole-log outline out: it points into the withheld history.
   const turnOutline = useProjection('turnOutline')
-  const railItems = useMemo(
+  const allRailItems = useMemo(
     () => mergeTurnRailItems(turnNavigationItems, inheritedFolded ? undefined : turnOutline),
     [turnNavigationItems, turnOutline, inheritedFolded],
   )
+  const loadedTurns = useMemo(() => {
+    const turns: number[] = []
+    const seen = new Set<number>()
+    for (const key of rawOrder) {
+      const turn = turnOfNode(key)
+      if (turn === undefined || seen.has(turn)) continue
+      seen.add(turn)
+      turns.push(turn)
+    }
+    return turns
+  }, [rawOrder, turnOfNode])
+  const allTurns = useMemo(() => {
+    const turns = new Set(loadedTurns)
+    for (const item of allRailItems) turns.add(item.turn)
+    return [...turns].sort((left, right) => left - right)
+  }, [loadedTurns, allRailItems])
+  const latestLoadedTurn = loadedTurns.at(-1) ?? null
+  const [turnWindow, setTurnWindow] = useState<{ readonly ready: boolean; readonly center: number | null }>({
+    ready: false, center: null,
+  })
+  const effectiveCenter = turnWindow.center ?? latestLoadedTurn
+  const visibleTurnSet = useMemo(() => !turnWindow.ready || effectiveCenter === null
+    ? null
+    : new Set(windowTurnsAround(allTurns, effectiveCenter)), [turnWindow.ready, effectiveCenter, allTurns])
+  const visible = useMemo(() => visibleTurnSet === null
+    ? { order: rawOrder, entries: rawEntries }
+    : filterChatFlowByTurns({
+      order: rawOrder, entries: rawEntries, turns: visibleTurnSet, turnOfNode, turnOfGroup,
+    }), [rawOrder, rawEntries, visibleTurnSet, turnOfNode, turnOfGroup])
+  const order = visible.order
+  const entries = visible.entries
+  const trimmedTurns = visibleTurnSet !== null && loadedTurns.some(turn => !visibleTurnSet.has(turn))
+  const visibleNavigationItems = useMemo(() => visibleTurnSet === null
+    ? turnNavigationItems
+    : turnNavigationItems.filter(item => visibleTurnSet.has(item.turn)), [turnNavigationItems, visibleTurnSet])
+  const railItems = allRailItems
   const inbox = useProjection('inbox') as InboxState | undefined
   // Workspace root off the session list row: path summaries display relative to it.
   const cwd = useSessions(s => s.byId[sessionId]?.cwd)
@@ -225,15 +277,96 @@ export function ChatView({
     ? latestSteering.source.rpcId : latestSteering?.id ?? null
   const scroll = useChatScroll({
     isOpen: openState === 'open',
-    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore, chatScroll,
+    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus,
+    hasMore: trimmedTurns ? false : hasMore, autoHistory: false, chatScroll,
     loadOlder, consumeOlder, loadThrough, deferCompletedTurns,
     lastIsUser: lastKey !== null && nodeStore.get(lastKey)?.kind === 'user',
     steeringId,
     submissionId: visibleSubmissions.at(-1)?.requestId ?? null,
     submissionSteers: visibleSubmissions.at(-1)?.placement === 'steering',
-    loadedTurns: turnNavigationItems,
+    loadedTurns: visibleNavigationItems,
     transcriptView,
   })
+  const loadingTurnRef = useRef<number | null>(null)
+  const requestedTurnRef = useRef<string | null>(null)
+  const pendingNavigateRef = useRef<number | null>(null)
+  const [loadingTurn, setLoadingTurn] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (!scroll.initialized) return
+    if (!turnWindow.ready) {
+      setTurnWindow({ ready: true, center: scroll.activeTurn ?? latestLoadedTurn })
+      return
+    }
+    if (pendingNavigateRef.current !== null) return
+    if (scroll.followingTail) {
+      if (latestLoadedTurn !== null && turnWindow.center !== latestLoadedTurn) {
+        setTurnWindow({ ready: true, center: latestLoadedTurn })
+      }
+      return
+    }
+    const active = scroll.activeTurn
+    const direction = scroll.readDirection ?? null
+    if (active === null || direction === null) return
+    const around = windowTurnsAround(loadedTurns, effectiveCenter)
+    const atDirectionEdge = direction === 'previous' ? active === around[0] : active === around.at(-1)
+    if (atDirectionEdge && turnWindow.center !== active) {
+      setTurnWindow({ ready: true, center: active })
+    }
+  }, [
+    scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection,
+    turnWindow, effectiveCenter, loadedTurns, latestLoadedTurn,
+  ])
+  useEffect(() => {
+    if (!turnWindow.ready || loadingTurnRef.current !== null || !hasMore) return
+    const active = scroll.activeTurn
+    if (active === null || scroll.readDirection !== 'previous') return
+    const around = windowTurnsAround(loadedTurns, effectiveCenter)
+    if (active !== around[0] || loadedTurns.some(turn => turn < active)) return
+    const target = [...allRailItems].reverse().find(item => item.turn < active)
+    if (target === undefined) {
+      const key = `${active}:older-page`
+      if (requestedTurnRef.current === key) return
+      requestedTurnRef.current = key
+      scroll.requestOlderWindow()
+      return
+    }
+    if (target.anchor.kind !== 'unloaded') return
+    const key = `${active}:${target.turn}`
+    if (requestedTurnRef.current === key) return
+    requestedTurnRef.current = key
+    loadingTurnRef.current = target.turn
+    setLoadingTurn(target.turn)
+    let request: Promise<void>
+    try {
+      request = loadThrough(target.anchor.seq)
+    } catch {
+      request = Promise.resolve()
+    }
+    void Promise.resolve(request).finally(() => {
+      if (loadingTurnRef.current !== target.turn) return
+      loadingTurnRef.current = null
+      setLoadingTurn(null)
+    })
+  }, [
+    turnWindow.ready, scroll.activeTurn, scroll.readDirection, effectiveCenter,
+    loadedTurns, allRailItems, loadThrough, hasMore, loadingTurn, scroll.requestOlderWindow,
+  ])
+  useLayoutEffect(() => {
+    const turn = pendingNavigateRef.current
+    if (turn === null || visibleTurnSet === null || !visibleTurnSet.has(turn)) return
+    const item = allRailItems.find(candidate => candidate.turn === turn)
+    if (item === undefined) return
+    pendingNavigateRef.current = null
+    scroll.navigateToTurn(item)
+  }, [visibleTurnSet, allRailItems, scroll.navigateToTurn])
+  const navigateRailItem = useCallback((item: Parameters<typeof scroll.navigateToTurn>[0]) => {
+    if (visibleTurnSet?.has(item.turn) === true) {
+      scroll.navigateToTurn(item)
+    } else {
+      pendingNavigateRef.current = item.turn
+      setTurnWindow({ ready: true, center: item.turn })
+    }
+  }, [visibleTurnSet, scroll.navigateToTurn])
   const { listRef } = scroll
   const focusTranscript = useCallback(() => { listRef.current?.focus({ preventScroll: true }) }, [listRef])
   const interactionSurfaceRef = useRef<HTMLDivElement>(null)
@@ -264,8 +397,8 @@ export function ChatView({
         <TurnNavigator
           items={railItems}
           activeTurn={scroll.activeTurn}
-          busyTurn={scroll.busyTurn}
-          onNavigate={scroll.navigateToTurn}
+          busyTurn={scroll.busyTurn ?? loadingTurn}
+          onNavigate={navigateRailItem}
           onHiddenBlur={focusTranscript}
           t={t}
         />
@@ -283,7 +416,7 @@ export function ChatView({
                 {t('chat.loadError', { message: openError.message, code: openError.code })}
               </div>
             )}
-            {!inheritedFolded && (hasMore || historyWasPartial) && (
+            {!inheritedFolded && !trimmedTurns && (hasMore || historyWasPartial) && (
               <div className={css.older} ref={scroll.historyEdgeRef} data-chat-history={historyLoadStatus}>
                 <button type="button" disabled={!hasMore}
                   onClick={scroll.loadEarlier}>

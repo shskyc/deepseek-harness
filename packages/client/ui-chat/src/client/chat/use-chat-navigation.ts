@@ -15,6 +15,8 @@ export interface ChatNavigationInput extends Pick<ChatViewSlotProps, 'loadOlder'
   readonly loadingOlder: boolean
   readonly historyLoadStatus: SessionSnapshot['historyLoadStatus']
   readonly isOpen: boolean
+  /** Automatic near-start loading; omitted/true keeps the original automatic paging behavior. */
+  readonly autoHistory?: boolean
 }
 
 interface TurnJump {
@@ -113,6 +115,15 @@ export class ChatNavigation {
     this.request(jump)
   }
 
+  /** Request one automatic older page without the near-start distance check. */
+  readonly requestOlderWindow = (): void => {
+    const input = this.input
+    if (!input.isOpen || !input.hasMore || input.loadingOlder || input.historyLoadStatus !== 'idle') return
+    this.setHistoryIntent('auto')
+    this.historyRequested = true
+    input.loadOlder()
+  }
+
   /** Request and consume one page, retaining the click until success, exhaustion, or failure. */
   readonly loadEarlier = (): void => {
     this.cancel()
@@ -146,6 +157,7 @@ export class ChatNavigation {
     const input = this.input
     if (!input.isOpen || this.jump !== null || this.historyRequested || input.loadingOlder) return
     if (input.historyLoadStatus === 'error') return
+    if (this.historyIntent === 'none' && input.autoHistory === false) return
     if (input.historyLoadStatus === 'pendingConsumption') {
       if (this.historyIntent === 'none') return
       if (this.reading.followingTail && this.historyIntent === 'auto') {

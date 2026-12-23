@@ -25,7 +25,7 @@ export interface ViewportLanding {
 interface ViewportEvents {
   scroll: (event: ViewportScroll) => void
   scrollEnd: (outer: boolean) => void
-  resize: () => void
+  resize: (composerOnly?: boolean) => void
   interact: () => void
   /** Any reading gesture, before paging ownership is consulted. */
   intent?: (intent: ReaderInputIntent) => void
@@ -103,6 +103,8 @@ export class ChatViewport {
   private observation: { top: number; landing: ViewportLanding | null } = { top: 0, landing: null }
   private paging: PagingPosition | null = null
   private historyPrepend: PagingPosition | null = null
+  /** Reading-mode anchor retained across layout changes while follow is detached. */
+  private readingAnchor: PagingPosition | null = null
   private reader: FoldReader | null = null
   private historyEdge: HTMLElement | null = null
   private historyHeight = 0
@@ -163,7 +165,8 @@ export class ChatViewport {
         this.reclaimBelow()
         this.invalidate()
         this.pruneHistoryScrolling()
-        this.events?.resize()
+        const composerOnly = entries.length > 0 && entries.every(entry => entry.target === composer)
+        this.events?.resize(composerOnly)
       })
       this.observer.observe(column)
       this.observer.observe(scroller)
@@ -200,6 +203,7 @@ export class ChatViewport {
     this.tailInput = false
     this.retarget = null
     this.turns = []
+    this.readingAnchor = null
     this.observation = { top: 0, landing: null }
   }
 
@@ -682,6 +686,74 @@ export class ChatViewport {
       movedByReader,
       movedAwayFromBottom: movedByReader && metrics.top < baseline,
     }
+  }
+
+  /**
+   * Capture the current first visible row as the reading-mode anchor without hit testing.
+   * Called when follow is released and after each settled reader scroll movement.
+   */
+  rememberReadingAnchor(): void {
+    const elements = this.elements
+    if (elements === null) { this.readingAnchor = null; return }
+    const viewport = elements.scroller.getBoundingClientRect()
+    const rows = elements.list.querySelectorAll<HTMLElement>(
+      '[data-chat-flow-key]:not([data-chat-group-key]):not([data-chat-flow-kind="turn-process"])'
+      + ':not(:empty):not([hidden]):not([hidden] *)',
+    )
+    let low = 0
+    let high = rows.length
+    while (low < high) {
+      const middle = (low + high) >>> 1
+      if (rows.item(middle).getBoundingClientRect().bottom > viewport.top) high = middle
+      else low = middle + 1
+    }
+    const row = rows[low] ?? rows[0]
+    const key = row?.dataset.chatAnchorKey
+    if (row === undefined || key === undefined) { this.readingAnchor = null; return }
+    const rect = row.getBoundingClientRect()
+    const position: ChatScrollPosition = {
+      anchorKey: key,
+      anchorTop: rect.top - viewport.top,
+      scrollTop: elements.scroller.scrollTop,
+    }
+    const anchor = this.anchor(key)
+    this.readingAnchor = anchor === null ? null : this.measurePaging(anchor, position)
+  }
+
+  /** Release reading-mode anchor compensation when follow owns the scrollport again. */
+  clearReadingAnchor(): void {
+    this.readingAnchor = null
+  }
+
+  /**
+   * Keep the remembered reading row still after layout or content changes.
+   * Only compensates for movement of the anchor relative to the viewport; it
+   * never follows the tail and never re-anchors a real user scroll.
+   */
+  reconcileReadingAnchor(): void {
+    const elements = this.elements
+    if (elements === null || this.motion.foldActive() || this.motion.inputActive()) return
+    if (this.readingAnchor === null) return
+    const lock = this.readingAnchor
+    const resolved = this.resolvePaging(lock)
+    if (resolved === null) { this.rememberReadingAnchor(); return }
+    if (resolved !== lock) this.readingAnchor = resolved
+    this.applyPaging(resolved)
+    if (resolved.row.isConnected && elements.list.contains(resolved.row)
+      && resolved.row.closest('[hidden]') === null) {
+      const measured = this.measurePaging(resolved.row, undefined, resolved.group)
+      if (measured !== null) this.readingAnchor = measured
+    } else this.rememberReadingAnchor()
+  }
+
+  /** @returns whether a non-collapsed text selection lives inside the transcript scrollport. */
+  hasReaderSelection(): boolean {
+    const elements = this.elements
+    if (elements === null || typeof document.getSelection !== 'function') return false
+    const selection = document.getSelection()
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return false
+    const node = selection.getRangeAt(0).commonAncestorContainer
+    return elements.scroller.contains(node)
   }
 
   private metrics(): ViewportMetrics | null {

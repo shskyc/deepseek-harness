@@ -17,6 +17,8 @@ export interface ChatReadingState {
   readonly initialized: boolean
   readonly followingTail: boolean
   readonly activeTurn: number | null
+  /** Last actual reader movement direction; null until the reader moves. */
+  readonly readDirection?: 'previous' | 'next' | null
 }
 
 /** Settled reader position delivered to history-navigation policy. */
@@ -56,6 +58,8 @@ export class ChatReading {
    * @returns whether layout growth must not follow while the gesture is active.
    */
   get holding(): boolean { return this.holdUntil > 0 && Date.now() < this.holdUntil }
+  /** @returns whether the reader holds a non-collapsed text selection inside the transcript. */
+  get selecting(): boolean { return this.viewport.hasReaderSelection() }
   /**
    * Expose the active follow policy.
    * @returns whether content growth retains bottom-follow ownership.
@@ -91,6 +95,7 @@ export class ChatReading {
     this.cancelPending()
     this.holdUntil = 0
     this.pendingAwayFromBottom = false
+    this.viewport.clearReadingAnchor()
     this.publish({ ...this.state, followingTail: false })
   }
 
@@ -153,19 +158,32 @@ export class ChatReading {
       const scroll = this.viewport.readScroll()
       if (scroll === null || scroll.metrics.floor <= 0.5) return
       this.cancelPending()
-      this.publish({ ...this.state, followingTail: false })
+      this.viewport.rememberReadingAnchor()
+      this.publish({ ...this.state, followingTail: false, readDirection: 'previous' })
       return
     }
     if (intent === 'gesture') {
       this.holdUntil = Date.now() + READER_GESTURE_HOLD_MS
+      this.setDirection(null)
+      return
+    }
+    if (intent === 'towardBottom') {
+      this.holdUntil = 0
+      this.setDirection('next')
       return
     }
     this.holdUntil = 0
   }
 
-  /** End a pointer/touch gesture that did not deliver a scroll. */
+  /** End a pointer/touch gesture that did not deliver a scroll; a text selection pins reading. */
   onIntentEnd(): void {
     this.holdUntil = 0
+    if (this.selecting && this.state.followingTail) {
+      this.cancelPending()
+      this.pendingAwayFromBottom = false
+      this.viewport.rememberReadingAnchor()
+      this.publish({ ...this.state, followingTail: false, readDirection: null })
+    }
   }
 
   /** Restore the Session's semantic position, or follow the tail when none is saved. */
@@ -178,7 +196,10 @@ export class ChatReading {
     if (landing === null) return
     this.cancelPending()
     const following = this.follow.nearBottom(landing.metrics)
-    this.commit(landing, following, following ? this.viewport.latestTurn : this.state.activeTurn, following)
+    const activeTurn = following ? this.viewport.latestTurn
+      : landing.turn ?? this.viewport.readVisibleTurn(landing.metrics) ?? this.state.activeTurn
+    this.commit(landing, following, activeTurn, following)
+    if (!this.state.followingTail) this.viewport.rememberReadingAnchor()
     if (!this.state.followingTail && landing.position === null) {
       const position = this.viewport.capturePosition()
       if (position !== null) this.store.save(position)
@@ -194,8 +215,10 @@ export class ChatReading {
     this.cancelPending()
     this.holdUntil = 0
     this.pendingAwayFromBottom = false
-    const following = this.follow.nearBottom(landing.metrics)
+    // An explicit turn jump detaches bottom follow even when the target lands at the floor.
+    const following = landing.turn === null ? this.follow.nearBottom(landing.metrics) : false
     this.commit(landing, following, landing.turn ?? (following ? this.viewport.latestTurn : this.state.activeTurn))
+    if (!following) this.viewport.rememberReadingAnchor()
   }
 
   /**
@@ -216,24 +239,39 @@ export class ChatReading {
   readonly onScroll = (scroll: ViewportScroll): void => {
     // Native follow animation progress is not reader movement; scrollend settles it.
     if (this.follow.animating) return
+    const selecting = this.selecting
     // A clamp or layout movement during reader input is not proof the reader returned to the tail.
-    if (!scroll.movedByReader && (this.pending || this.holding)) return
+    if (!scroll.movedByReader && (this.pending || this.holding || selecting)) return
     const heldGesture = this.holding
     if (scroll.movedByReader) this.holdUntil = 0
     // A pointer/touch gesture's first upward scroll owns the viewport before the sample interval.
     if (heldGesture && scroll.movedByReader && scroll.movedAwayFromBottom === true) {
       this.pendingAwayFromBottom = false
       this.cancelPending()
-      this.publish({ ...this.state, followingTail: false })
+      this.viewport.rememberReadingAnchor()
+      this.publish({ ...this.state, followingTail: false, readDirection: 'previous' })
       return
     }
-    if ((!scroll.movedByReader && this.state.followingTail)
-      || (scroll.movedByReader && Math.abs(scroll.metrics.top - scroll.metrics.floor) < 1)) {
+    if (!scroll.movedByReader && this.state.followingTail && !selecting) {
       this.followTail()
-      this.sampled?.({ position: null, movedByReader: scroll.movedByReader, followingTail: true })
+      this.sampled?.({ position: null, movedByReader: false, followingTail: true })
       return
     }
-    if (scroll.movedByReader) this.pendingAwayFromBottom = scroll.movedAwayFromBottom === true
+    if (scroll.movedByReader && !selecting
+      && Math.abs(scroll.metrics.top - scroll.metrics.floor) < 1) {
+      this.followTail()
+      this.sampled?.({ position: null, movedByReader: true, followingTail: true })
+      return
+    }
+    if (scroll.movedByReader) {
+      this.pendingAwayFromBottom = scroll.movedAwayFromBottom === true
+      this.setDirection(scroll.movedAwayFromBottom === true ? 'previous' : 'next')
+    }
+    if (selecting && this.state.followingTail) {
+      this.pendingAwayFromBottom = false
+      this.viewport.rememberReadingAnchor()
+      this.publish({ ...this.state, followingTail: false, readDirection: null })
+    }
     this.sampleTimer ??= window.setTimeout(this.flushSample, SCROLL_SAMPLE_INTERVAL_MS)
   }
 
@@ -252,6 +290,7 @@ export class ChatReading {
       }
       this.viewport.acknowledge(scroll.metrics)
       this.publish({ ...this.state, followingTail: false })
+      this.viewport.rememberReadingAnchor()
       this.refreshActiveTurn()
       return
     }
@@ -260,7 +299,7 @@ export class ChatReading {
 
   /** Reconcile a layout change without overriding unsampled reader input. */
   onResize(): void {
-    if (this.pending || this.holding) return
+    if (this.pending || this.holding || this.selecting) return
     if (this.state.followingTail) this.followTail()
     else this.refreshActiveTurn()
   }
@@ -282,14 +321,23 @@ export class ChatReading {
   ): void {
     if (followingTail) this.store.save(null)
     else if (landing.position !== null) this.store.save(landing.position)
-    this.publish({ initialized, followingTail, activeTurn })
+    this.publish({ ...this.state, initialized, followingTail, activeTurn })
+  }
+
+  private setDirection(direction: 'previous' | 'next' | null): void {
+    if ((this.state.readDirection ?? null) === direction) return
+    this.publish({ ...this.state, readDirection: direction })
   }
 
   private publish(state: ChatReadingState): void {
+    const wasFollowing = this.state.followingTail
+    const previousDirection = this.state.readDirection ?? null
+    const nextDirection = state.readDirection ?? null
     this.follow.setFollowing(state.followingTail)
     if (state.initialized === this.state.initialized && state.followingTail === this.state.followingTail
-      && state.activeTurn === this.state.activeTurn) return
+      && state.activeTurn === this.state.activeTurn && previousDirection === nextDirection) return
     this.state = state
+    if (!wasFollowing && state.followingTail) this.viewport.clearReadingAnchor()
     this.onChange(state)
   }
 
@@ -320,9 +368,16 @@ export class ChatReading {
     if (scroll === null) return
     const pendingAwayFromBottom = this.pendingAwayFromBottom
     this.pendingAwayFromBottom = false
-    let followingTail = this.follow.sample(scroll.metrics, scroll.movedByReader)
-    // A shrink clamp during an upward reader movement must not turn into re-locked follow.
-    if (pendingAwayFromBottom && !scroll.movedByReader && followingTail) followingTail = false
+    const selecting = this.selecting
+    let followingTail = false
+    if (this.state.followingTail && !selecting) {
+      followingTail = this.follow.sample(scroll.metrics, scroll.movedByReader)
+      // A shrink clamp during an upward reader movement must not turn into re-locked follow.
+      if (pendingAwayFromBottom && !scroll.movedByReader && followingTail) followingTail = false
+    } else {
+      // Reading never re-locks from geometry; only explicit input, arrival at the floor, or a new send follows.
+      this.follow.sample(scroll.metrics, false)
+    }
     let position: ChatScrollPosition | null = null
     if (!scroll.movedByReader && followingTail) this.followTail()
     else {
@@ -330,7 +385,8 @@ export class ChatReading {
       this.viewport.acknowledge(scroll.metrics)
       if (followingTail || position !== null) this.store.save(position)
       const activeTurn = this.follow.nearBottom(scroll.metrics) ? this.viewport.latestTurn : this.viewport.readVisibleTurn(scroll.metrics)
-      this.publish({ initialized: true, followingTail, activeTurn })
+      this.publish({ ...this.state, initialized: true, followingTail, activeTurn })
+      if (!followingTail) this.viewport.rememberReadingAnchor()
     }
     this.sampled?.({ position, movedByReader: scroll.movedByReader, followingTail })
   }

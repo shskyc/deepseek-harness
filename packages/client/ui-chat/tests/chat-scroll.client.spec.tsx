@@ -839,6 +839,18 @@ describe('Chat scroll: synchronous reader intent', () => {
     expect(h.scroller.scrollTop).toBe(590)
   })
 
+  it('keeps follow released after a small upward scroll and later growth', () => {
+    const h = mountAtBottom()
+    fireEvent.wheel(h.scroller, { deltaY: -10 })
+    h.scroller.scrollTop = 590
+    fireEvent.scroll(h.scroller)
+    fireEvent(h.scroller, new Event('scrollend'))
+    act(() => { vi.advanceTimersByTime(500) })
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(590)
+  })
+
   it('does not re-lock follow on a layout clamp while a reader sample is pending', () => {
     const h = mountAtBottom()
     h.scroller.scrollTop = 580

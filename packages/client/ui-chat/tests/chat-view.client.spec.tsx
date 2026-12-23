@@ -5166,3 +5166,47 @@ it('does not infer menu targets from links or data attributes inside a plugin fl
   expect(custom).toHaveBeenCalledOnce()
   expect(h.props.resolveFilePath).not.toHaveBeenCalled()
 })
+
+describe('ChatView sliding turn window', () => {
+  it('shows the latest three turns and slides when an older loaded rail mark is chosen', async () => {
+    const nodes = [1, 2, 3, 4, 5].flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes })
+    const view = render(<h.ChatView {...h.props} />)
+    await waitFor(() => { expect(view.queryByText('prompt 1')).toBeNull() })
+    expect(view.queryByText('prompt 2')).toBeNull()
+    expect(view.getByText('prompt 3')).toBeTruthy()
+    expect(view.getByText('prompt 4')).toBeTruthy()
+    expect(view.getByText('prompt 5')).toBeTruthy()
+    const rail = view.getByRole('navigation', { name: '轮次导航' })
+    expect(within(rail).getAllByRole('button')).toHaveLength(5)
+    fireEvent.click(within(rail).getByRole('button', { name: '跳转到第 2 轮' }))
+    await waitFor(() => {
+      expect(view.getByText('prompt 1')).toBeTruthy()
+      expect(view.queryByText('prompt 5')).toBeNull()
+    })
+    expect(view.getByText('prompt 2')).toBeTruthy()
+    expect(view.getByText('prompt 3')).toBeTruthy()
+    expect(view.queryByText('prompt 4')).toBeNull()
+  })
+
+  it('loads the next older outlined turn only after scrolling up at the loaded edge', async () => {
+    const h = makeHarness({
+      nodes: [userInTurn(8, 'third prompt', 3), assistant(9, 'third response', 3)],
+    }, { hasMore: true })
+    h.setOutline([
+      { turn: 1, seq: 0, prompt: 'first prompt', response: '' },
+      { turn: 2, seq: 4, prompt: 'second prompt', response: '' },
+      { turn: 3, seq: 8, prompt: 'third prompt', response: 'third response' },
+    ])
+    const view = render(<h.ChatView {...h.props} />)
+    await view.findByRole('button', { name: '跳转到第 3 轮' })
+    const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+    installScrollMetrics(scroller, 1_000, 300)
+    expect(h.loadThrough).not.toHaveBeenCalled()
+    fireEvent.wheel(scroller, { deltaY: -10 })
+    await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(4) })
+  })
+})

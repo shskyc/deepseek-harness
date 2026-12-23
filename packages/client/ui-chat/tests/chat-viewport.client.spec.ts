@@ -719,3 +719,17 @@ it('releases a removed paging row without navigating to unrelated content', () =
   expect(h.viewport.preserving).toBe(false)
   expect(h.scroller.scrollTop).toBe(80)
 })
+
+it('keeps the reading anchor still when content above grows and leaves growth below alone', () => {
+  const h = fixture()
+  const first = h.row(h.column, 'first', 0)
+  h.row(h.column, 'second', 80)
+  h.viewport.rememberReadingAnchor()
+  expect(first.getBoundingClientRect().top).toBe(0)
+  h.prepend(120)
+  h.viewport.reconcileReadingAnchor()
+  expect(h.column.scrollTop).toBe(120)
+  expect(first.getBoundingClientRect().top).toBe(0)
+  h.viewport.reconcileReadingAnchor()
+  expect(h.column.scrollTop).toBe(120)
+})
