@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { ChatScrollPosition } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { createFlowMotion, type InputFoldBox, type InputFoldDriver } from './flow-motion.ts'
+import type { ReaderInputIntent } from './use-chat-reading.ts'
 import { scrollMetrics, ScrollFollow, type ViewportMetrics } from './use-scroll-follow.ts'
 export type { ViewportMetrics } from './use-scroll-follow.ts'
 
@@ -10,6 +11,8 @@ export type { ViewportMetrics } from './use-scroll-follow.ts'
 export interface ViewportScroll {
   readonly metrics: ViewportMetrics
   readonly movedByReader: boolean
+  /** The reader moved toward earlier content, away from the tail, relative to the acknowledged position. */
+  readonly movedAwayFromBottom?: boolean
 }
 
 /** Actual clamped scroll result, including any known semantic anchor and turn. */
@@ -25,7 +28,9 @@ interface ViewportEvents {
   resize: () => void
   interact: () => void
   /** Any reading gesture, before paging ownership is consulted. */
-  intent?: () => void
+  intent?: (intent: ReaderInputIntent) => void
+  /** A pointer/touch gesture ended without a scroll decision. */
+  intentEnd?: () => void
   /** Recheck a prepared history page after an input or transition settles. */
   history?: () => void
 }
@@ -72,6 +77,22 @@ interface PagingPosition {
 
 const READING_INTENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'beforematch'] as const
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+
+/** Classify reader input before its browser scroll event arrives. */
+function readerInputIntent(event: Event): ReaderInputIntent {
+  if (event.type === 'wheel') {
+    const deltaY = (event as WheelEvent).deltaY
+    return deltaY < 0 ? 'awayFromBottom' : deltaY > 0 ? 'towardBottom' : 'other'
+  }
+  if (event.type === 'keydown') {
+    const { key, shiftKey } = event as KeyboardEvent
+    if (key === 'ArrowUp' || key === 'PageUp' || key === 'Home') return 'awayFromBottom'
+    if (key === 'ArrowDown' || key === 'PageDown' || key === 'End') return 'towardBottom'
+    return key === ' ' && shiftKey ? 'awayFromBottom' : 'towardBottom'
+  }
+  if (event.type === 'pointerdown' || event.type === 'touchstart') return 'gesture'
+  return 'other'
+}
 
 /** Owns one Chat scrollport's DOM operations, event listeners, and size observer. */
 export class ChatViewport {
@@ -654,9 +675,12 @@ export class ChatViewport {
   readScroll(): ViewportScroll | null {
     const metrics = this.metrics()
     if (metrics === null) return null
+    const baseline = Math.min(this.observation.top, metrics.floor)
+    const movedByReader = Math.abs(metrics.top - baseline) > 0.5
     return {
       metrics,
-      movedByReader: Math.abs(metrics.top - Math.min(this.observation.top, metrics.floor)) > 0.5,
+      movedByReader,
+      movedAwayFromBottom: movedByReader && metrics.top < baseline,
     }
   }
 
@@ -1074,6 +1098,10 @@ export class ChatViewport {
     if (event.type === 'touchend' || event.type === 'touchcancel') {
       this.historyTouch = 'touches' in event && (event as TouchEvent).touches.length > 0
     }
+    if (event.type === 'pointerup' || event.type === 'pointercancel'
+      || event.type === 'touchend' || event.type === 'touchcancel') {
+      this.events?.intentEnd?.()
+    }
     this.events?.history?.()
   }
 
@@ -1103,7 +1131,7 @@ export class ChatViewport {
       if ((event.target as Partial<Element>).closest?.('[data-composer-seat]') != null) return
       if (event.type === 'keydown' && !SCROLL_KEYS.has((event as KeyboardEvent).key)) return
     }
-    this.events?.intent?.()
+    this.events?.intent?.(readerInputIntent(event))
     if (this.paging === null) return
     this.stopPreserving()
     this.events?.interact()

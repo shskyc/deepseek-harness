@@ -771,3 +771,86 @@ describe('Chat scroll collapse timing', () => {
     expect(h.scrollTo).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('Chat scroll: synchronous reader intent', () => {
+  function mountAtBottom() {
+    const h = mountScroll(false)
+    h.scroller.scrollTop = 600
+    fireEvent.scroll(h.scroller)
+    fireEvent(h.scroller, new Event('scrollend'))
+    expect(h.scroller.scrollTop).toBe(600)
+    return h
+  }
+
+  it('releases follow on an upward wheel before its scroll event owns the layout', () => {
+    const h = mountAtBottom()
+    fireEvent.wheel(h.scroller, { deltaY: -10 })
+    // Growth lands before the browser delivers the wheel's scroll event.
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(600)
+  })
+
+  it('releases follow on an upward scroll key before its scroll event owns the layout', () => {
+    const h = mountAtBottom()
+    fireEvent.keyDown(h.scroller, { key: 'ArrowUp' })
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(600)
+  })
+
+  it('keeps following on a wheel toward the tail', () => {
+    const h = mountAtBottom()
+    fireEvent.wheel(h.scroller, { deltaY: 80 })
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(800)
+  })
+
+  it('keeps follow on an upward wheel when the transcript cannot scroll', () => {
+    const h = mountScroll(false)
+    h.grow(300)
+    h.resize()
+    fireEvent.wheel(h.scroller, { deltaY: -80 })
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(800)
+  })
+
+  it('holds layout follow during a pointer gesture until it ends', () => {
+    const h = mountAtBottom()
+    fireEvent.pointerDown(h.scroller, { button: 0 })
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(600)
+    fireEvent.pointerUp(document)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(800)
+  })
+
+  it('releases follow on the first upward scroll of a pointer gesture before sampling', () => {
+    const h = mountAtBottom()
+    fireEvent.pointerDown(h.scroller, { button: 0 })
+    h.scroller.scrollTop = 590
+    fireEvent.scroll(h.scroller)
+    act(() => { vi.advanceTimersByTime(500) })
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(590)
+  })
+
+  it('does not re-lock follow on a layout clamp while a reader sample is pending', () => {
+    const h = mountAtBottom()
+    h.scroller.scrollTop = 580
+    fireEvent.scroll(h.scroller)
+    // Content shrinks under the pending reader movement and the browser clamps to the new floor.
+    h.grow(900)
+    h.scroller.scrollTop = 500
+    fireEvent.scroll(h.scroller)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(h.scroller.scrollTop).toBe(500)
+    h.grow(1_000)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(500)
+  })
+})

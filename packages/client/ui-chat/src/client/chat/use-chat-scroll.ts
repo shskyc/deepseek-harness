@@ -76,7 +76,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     const submissionInput = current.submissionId !== null && current.submissionId !== previous?.submissionId
       && current.submissionId !== previous?.steeringId
     const ownInput = (current.lastIsUser && current.lastKey !== previous?.lastKey) || steeringInput || submissionInput
-    if (reading.pending && !ownInput) return
+    if ((reading.pending || reading.holding) && !ownInput) return
     content.current.applied = current
     if (current.isOpen && !content.current.opened) {
       content.current.opened = true
@@ -124,7 +124,8 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
         setHistoryInputHeld(viewport.historyInputHeld)
         if (content.current.opened) navigation.requestHistoryCheck()
       },
-      intent: () => { cancelPendingFollow(); reading.interruptFollow() },
+      intent: (intent) => { cancelPendingFollow(); reading.onIntent(intent) },
+      intentEnd: () => { reading.onIntentEnd() },
       resize: () => {
         if (!content.current.opened) return
         navigation.requestHistoryCheck()

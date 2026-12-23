@@ -6,6 +6,11 @@ import { useScrollFollow, type ScrollFollow } from './use-scroll-follow.ts'
 
 const FOLLOW_THRESHOLD = 24
 const SCROLL_SAMPLE_INTERVAL_MS = 500
+/** Pointer/touch gestures keep layout follow at bay until their scroll arrives or the gesture ends. */
+const READER_GESTURE_HOLD_MS = 1_200
+
+/** Synchronous reader input classification, before the browser delivers its scroll event. */
+export type ReaderInputIntent = 'awayFromBottom' | 'towardBottom' | 'gesture' | 'other'
 
 /** Reading facts that affect Chat chrome and initial rail placement. */
 export interface ChatReadingState {
@@ -28,6 +33,10 @@ export class ChatReading {
   private sampleTimer: number | null = null
   private probeFrame: number | null = null
   private sampled: ((sample: ReadingSample) => void) | null = null
+  /** Expiry of a pointer/touch gesture holding layout follow before its scroll arrives. */
+  private holdUntil = 0
+  /** The pending reader movement was toward earlier content; a later clamp cannot re-lock follow. */
+  private pendingAwayFromBottom = false
 
   constructor(
     private readonly viewport: ChatViewport,
@@ -42,6 +51,11 @@ export class ChatReading {
    * @returns whether reader input still awaits interval or scrollend sampling.
    */
   get pending(): boolean { return this.sampleTimer !== null }
+  /**
+   * Expose a pointer/touch gesture waiting for its first scroll delivery.
+   * @returns whether layout growth must not follow while the gesture is active.
+   */
+  get holding(): boolean { return this.holdUntil > 0 && Date.now() < this.holdUntil }
   /**
    * Expose the active follow policy.
    * @returns whether content growth retains bottom-follow ownership.
@@ -67,12 +81,16 @@ export class ChatReading {
   /** Cancel timers and animation frames and detach the sample listener. */
   dispose(): void {
     this.cancelPending()
+    this.holdUntil = 0
+    this.pendingAwayFromBottom = false
     this.sampled = null
   }
 
   /** Release bottom follow and pending sampling for an explicit navigation. */
   pauseFollowing(): void {
     this.cancelPending()
+    this.holdUntil = 0
+    this.pendingAwayFromBottom = false
     this.publish({ ...this.state, followingTail: false })
   }
 
@@ -81,6 +99,8 @@ export class ChatReading {
    * @param behavior - immediate positioning, or one native animation when the reader's own input moved the tail.
    */
   followTail(behavior: 'instant' | 'smooth' = 'instant'): void {
+    this.holdUntil = 0
+    this.pendingAwayFromBottom = false
     const landing = this.viewport.scrollToBottom(this.follow, behavior)
     if (landing === null) return
     this.cancelPending()
@@ -94,6 +114,8 @@ export class ChatReading {
    */
   followInputFold(input: boolean): boolean {
     this.cancelPending()
+    this.holdUntil = 0
+    this.pendingAwayFromBottom = false
     return this.viewport.followInputFold(this.follow, input)
   }
 
@@ -108,7 +130,7 @@ export class ChatReading {
         this.cancelPending()
         this.commit(landing, true, this.viewport.latestTurn)
       },
-      pending: () => this.pending,
+      pending: () => this.pending || this.holding,
     })
   }
 
@@ -117,8 +139,39 @@ export class ChatReading {
     this.viewport.interruptFollow(this.follow)
   }
 
+  /**
+   * Adopt reader input synchronously before its scroll event arrives. Upward input releases
+   * follow immediately when the scrollport can move; pointer/touch gestures hold layout follow
+   * until their scroll arrives or the gesture ends.
+   * @param intent - classified reader input.
+   */
+  onIntent(intent: ReaderInputIntent): void {
+    this.interruptFollow()
+    if (intent === 'awayFromBottom') {
+      this.holdUntil = 0
+      this.pendingAwayFromBottom = false
+      const scroll = this.viewport.readScroll()
+      if (scroll === null || scroll.metrics.floor <= 0.5) return
+      this.cancelPending()
+      this.publish({ ...this.state, followingTail: false })
+      return
+    }
+    if (intent === 'gesture') {
+      this.holdUntil = Date.now() + READER_GESTURE_HOLD_MS
+      return
+    }
+    this.holdUntil = 0
+  }
+
+  /** End a pointer/touch gesture that did not deliver a scroll. */
+  onIntentEnd(): void {
+    this.holdUntil = 0
+  }
+
   /** Restore the Session's semantic position, or follow the tail when none is saved. */
   restore(): void {
+    this.holdUntil = 0
+    this.pendingAwayFromBottom = false
     const saved = this.store.read()
     if (saved === null) { this.followTail(); return }
     const landing = this.viewport.restore(saved)
@@ -139,6 +192,8 @@ export class ChatReading {
    */
   acceptNavigation(landing: ViewportLanding): void {
     this.cancelPending()
+    this.holdUntil = 0
+    this.pendingAwayFromBottom = false
     const following = this.follow.nearBottom(landing.metrics)
     this.commit(landing, following, landing.turn ?? (following ? this.viewport.latestTurn : this.state.activeTurn))
   }
@@ -149,6 +204,8 @@ export class ChatReading {
    */
   preservePosition(landing: ViewportLanding): void {
     this.cancelPending()
+    this.holdUntil = 0
+    this.pendingAwayFromBottom = false
     this.commit(landing, this.state.followingTail, this.state.activeTurn)
   }
 
@@ -159,12 +216,24 @@ export class ChatReading {
   readonly onScroll = (scroll: ViewportScroll): void => {
     // Native follow animation progress is not reader movement; scrollend settles it.
     if (this.follow.animating) return
+    // A clamp or layout movement during reader input is not proof the reader returned to the tail.
+    if (!scroll.movedByReader && (this.pending || this.holding)) return
+    const heldGesture = this.holding
+    if (scroll.movedByReader) this.holdUntil = 0
+    // A pointer/touch gesture's first upward scroll owns the viewport before the sample interval.
+    if (heldGesture && scroll.movedByReader && scroll.movedAwayFromBottom === true) {
+      this.pendingAwayFromBottom = false
+      this.cancelPending()
+      this.publish({ ...this.state, followingTail: false })
+      return
+    }
     if ((!scroll.movedByReader && this.state.followingTail)
       || (scroll.movedByReader && Math.abs(scroll.metrics.top - scroll.metrics.floor) < 1)) {
       this.followTail()
       this.sampled?.({ position: null, movedByReader: scroll.movedByReader, followingTail: true })
       return
     }
+    if (scroll.movedByReader) this.pendingAwayFromBottom = scroll.movedAwayFromBottom === true
     this.sampleTimer ??= window.setTimeout(this.flushSample, SCROLL_SAMPLE_INTERVAL_MS)
   }
 
@@ -191,14 +260,14 @@ export class ChatReading {
 
   /** Reconcile a layout change without overriding unsampled reader input. */
   onResize(): void {
-    if (this.pending) return
+    if (this.pending || this.holding) return
     if (this.state.followingTail) this.followTail()
     else this.refreshActiveTurn()
   }
 
   /** Resolve the active turn from tail ownership or a coalesced reading-line probe. */
   refreshActiveTurn(): void {
-    if (this.pending) return
+    if (this.pending || this.holding) return
     if (this.state.followingTail) {
       this.publish({ ...this.state, initialized: true, activeTurn: this.viewport.latestTurn })
       return
@@ -243,9 +312,17 @@ export class ChatReading {
   private readonly flushSample = (): void => {
     if (!this.pending) return
     this.cancelPending()
+    if (this.holding) {
+      this.pendingAwayFromBottom = false
+      return
+    }
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
-    const followingTail = this.follow.sample(scroll.metrics, scroll.movedByReader)
+    const pendingAwayFromBottom = this.pendingAwayFromBottom
+    this.pendingAwayFromBottom = false
+    let followingTail = this.follow.sample(scroll.metrics, scroll.movedByReader)
+    // A shrink clamp during an upward reader movement must not turn into re-locked follow.
+    if (pendingAwayFromBottom && !scroll.movedByReader && followingTail) followingTail = false
     let position: ChatScrollPosition | null = null
     if (!scroll.movedByReader && followingTail) this.followTail()
     else {
