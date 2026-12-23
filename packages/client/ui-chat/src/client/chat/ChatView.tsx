@@ -325,6 +325,7 @@ export function ChatView({
     }
   }, [
     scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection,
+    scroll.atTop, scroll.atBottom,
     turnWindow, effectiveCenter, loadedTurns, latestLoadedTurn, scroll.listRef,
   ])
   useEffect(() => {
@@ -364,8 +365,9 @@ export function ChatView({
       setLoadingTurn(null)
     })
   }, [
-    turnWindow.ready, scroll.activeTurn, scroll.readDirection, effectiveCenter,
-    loadedTurns, allRailItems, loadThrough, hasMore, loadingTurn, scroll.requestOlderWindow, scroll.listRef,
+    turnWindow.ready, scroll.activeTurn, scroll.readDirection, scroll.atTop, scroll.atBottom,
+    effectiveCenter, loadedTurns, allRailItems, loadThrough, hasMore, loadingTurn,
+    scroll.requestOlderWindow, scroll.listRef,
   ])
   useLayoutEffect(() => {
     const turn = pendingNavigateRef.current

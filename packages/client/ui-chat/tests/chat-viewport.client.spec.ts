@@ -213,6 +213,25 @@ it('uses outer group geometry and counts every Turn with any visible pixel', () 
   expect(h.viewport.readVisibleTurn()).toBe(3)
 })
 
+it('ignores transcript rows hidden behind the composer overlay', () => {
+  const h = fixture()
+  h.viewport.detach()
+  const composer = document.createElement('div')
+  composer.dataset.composerSeat = ''
+  composer.getBoundingClientRect = () => new DOMRect(0, 150, 500, 150)
+  h.column.append(composer)
+  h.viewport.attach(h.column, h.column)
+  const first = h.row(h.column, 'first', 0)
+  first.dataset.chatTurn = '1'
+  const second = h.row(h.column, 'second', 160)
+  second.dataset.chatTurn = '2'
+  h.viewport.updateTurns([
+    { turn: 1, anchorKey: 'first', prompt: '', response: '' },
+    { turn: 2, anchorKey: 'second', prompt: '', response: '' },
+  ])
+  expect(h.viewport.readVisibleTurn()).toBe(1)
+})
+
 it('reads only the supplied column and resolves the visible Turn from geometry', () => {
   const h = fixture()
   const list = document.createElement('div')

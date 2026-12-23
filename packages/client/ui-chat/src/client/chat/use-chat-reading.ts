@@ -2,7 +2,7 @@
 import { useLayoutEffect, useState } from 'react'
 import type { ChatScrollPosition, ChatViewSlotProps } from '../contract/slots.ts'
 import type { ChatViewport, ViewportLanding, ViewportScroll } from './use-chat-viewport.ts'
-import { useScrollFollow, type ScrollFollow } from './use-scroll-follow.ts'
+import { useScrollFollow, type ScrollFollow, type ViewportMetrics } from './use-scroll-follow.ts'
 
 const FOLLOW_THRESHOLD = 24
 const SCROLL_SAMPLE_INTERVAL_MS = 500
@@ -19,6 +19,9 @@ export interface ChatReadingState {
   readonly activeTurn: number | null
   /** Last actual reader movement direction; null until the reader moves. */
   readonly readDirection?: 'previous' | 'next' | null
+  /** Whether the scrollport is currently at its start/end; drives window edge loading without a Turn change. */
+  readonly atTop?: boolean
+  readonly atBottom?: boolean
 }
 
 /** Settled reader position delivered to history-navigation policy. */
@@ -164,7 +167,11 @@ export class ChatReading {
       // turn first: it can still name the latest Turn after layout moved under the same offset.
       this.viewport.invalidate()
       const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.state.activeTurn
-      this.publish({ ...this.state, followingTail: false, activeTurn, readDirection: 'previous' })
+      const atTop = scroll.metrics.top <= 0.5
+      const atBottom = Math.abs(scroll.metrics.top - scroll.metrics.floor) <= 0.5
+      this.publish({
+        ...this.state, followingTail: false, activeTurn, readDirection: 'previous', atTop, atBottom,
+      })
       return
     }
     if (intent === 'gesture') {
@@ -174,7 +181,9 @@ export class ChatReading {
     }
     if (intent === 'towardBottom') {
       this.holdUntil = 0
+      const scroll = this.viewport.readScroll()
       this.setDirection('next')
+      if (scroll !== null) this.updateEdge(scroll.metrics)
       return
     }
     this.holdUntil = 0
@@ -249,6 +258,7 @@ export class ChatReading {
     if (!scroll.movedByReader && (this.pending || this.holding || selecting)) return
     const heldGesture = this.holding
     if (scroll.movedByReader) this.holdUntil = 0
+    this.updateEdge(scroll.metrics)
     // A pointer/touch gesture's first upward scroll owns the viewport before the sample interval,
     // while still sampling its landing so the active Turn and window follow the reader.
     if (heldGesture && scroll.movedByReader && scroll.movedAwayFromBottom === true) {
@@ -333,8 +343,17 @@ export class ChatReading {
       initialized,
       followingTail,
       activeTurn,
+      atTop: landing.metrics.top <= 0.5,
+      atBottom: Math.abs(landing.metrics.top - landing.metrics.floor) <= 0.5,
       ...(clearDirection ? { readDirection: null } : {}),
     })
+  }
+
+  private updateEdge(metrics: ViewportMetrics): void {
+    const atTop = metrics.top <= 0.5
+    const atBottom = Math.abs(metrics.top - metrics.floor) <= 0.5
+    if ((this.state.atTop ?? false) === atTop && (this.state.atBottom ?? false) === atBottom) return
+    this.publish({ ...this.state, atTop, atBottom })
   }
 
   private setDirection(direction: 'previous' | 'next' | null): void {
@@ -348,7 +367,9 @@ export class ChatReading {
     const nextDirection = state.readDirection ?? null
     this.follow.setFollowing(state.followingTail)
     if (state.initialized === this.state.initialized && state.followingTail === this.state.followingTail
-      && state.activeTurn === this.state.activeTurn && previousDirection === nextDirection) return
+      && state.activeTurn === this.state.activeTurn && previousDirection === nextDirection
+      && (state.atTop ?? false) === (this.state.atTop ?? false)
+      && (state.atBottom ?? false) === (this.state.atBottom ?? false)) return
     this.state = state
     if (!wasFollowing && state.followingTail) this.viewport.clearReadingAnchor()
     this.onChange(state)
@@ -367,6 +388,7 @@ export class ChatReading {
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
     const activeTurn = this.follow.nearBottom(scroll.metrics) ? this.viewport.latestTurn : this.viewport.readVisibleTurn(scroll.metrics)
+    this.updateEdge(scroll.metrics)
     this.publish({ ...this.state, initialized: true, activeTurn })
   }
 
@@ -379,6 +401,7 @@ export class ChatReading {
     }
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
+    this.updateEdge(scroll.metrics)
     const pendingAwayFromBottom = this.pendingAwayFromBottom
     this.pendingAwayFromBottom = false
     const selecting = this.selecting

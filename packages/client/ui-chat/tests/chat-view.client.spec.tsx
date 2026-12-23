@@ -5218,6 +5218,37 @@ describe('ChatView sliding turn window', () => {
     await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(4) })
   })
 
+  it('loads the older turn when scrolling to the top without changing the visible turn', async () => {
+    const nodes = [33, 34, 35].flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes }, { hasMore: true })
+    h.setOutline(Array.from({ length: 35 }, (_, index) => ({
+      turn: index + 1,
+      seq: (index + 1) * 10 - 2,
+      prompt: `prompt ${String(index + 1)}`,
+      response: '',
+    })))
+    const view = render(<h.ChatView {...h.props} />)
+    await view.findByRole('button', { name: '跳转到第 35 轮' })
+    const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+    installScrollMetrics(scroller, 1_200, 300)
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[data-chat-turn]')]
+    for (const [index, row] of rows.entries()) {
+      row.getBoundingClientRect = () => new DOMRect(0, index * 100 - scroller.scrollTop, 500, 100)
+    }
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 300)
+    scroller.scrollTop = 100
+    fireEvent.wheel(scroller, { deltaY: -10 })
+    fireEvent.scroll(scroller)
+    scroller.scrollTop = 0
+    fireEvent.wheel(scroller, { deltaY: -10 })
+    fireEvent.scroll(scroller)
+    fireEvent(scroller, new Event('scrollend'))
+    await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(318) })
+  })
+
   it('slides and loads the previous turn from an upward wheel already at the top', async () => {
     const nodes = [34, 35, 36].flatMap(turn => [
       userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),

@@ -833,7 +833,9 @@ export class ChatViewport {
     const first = this.turns[0]
     if (elements === null || metrics === null || first === undefined) return null
     const viewportTop = elements.scroller.getBoundingClientRect().top
-    const viewportBottom = viewportTop + metrics.height
+    const composerTop = elements.composer?.getBoundingClientRect().top
+    const viewportBottom = Math.min(viewportTop + metrics.height, composerTop ?? Infinity)
+    if (viewportBottom <= viewportTop) return first.turn
     // Slot anchors use display:contents: measure their rows, not the anchor's empty box.
     const rows = (elements.column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? elements.column).children
     let low = 0
