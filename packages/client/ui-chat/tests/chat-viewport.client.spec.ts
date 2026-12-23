@@ -167,14 +167,14 @@ it.each([
   Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: hitTest })
   const query = vi.spyOn(h.column, 'querySelectorAll')
 
-  expect(h.viewport.readVisibleTurn()).toBe(selected + 1)
+  expect(h.viewport.readVisibleTurn()).toBe(selected + 4)
   expect(hitTest).not.toHaveBeenCalled()
   expect(query).not.toHaveBeenCalled()
   const measurements = rows.reduce((sum, row) => sum + vi.spyOn(row, 'getBoundingClientRect').mock.calls.length, 0)
   expect(measurements).toBeLessThanOrEqual(Math.ceil(Math.log2(count)) + 1)
 })
 
-it('uses outer group geometry and keeps the preceding Turn in a gap', () => {
+it('uses outer group geometry and counts every Turn with any visible pixel', () => {
   const h = fixture()
   h.row(h.column, 'first', 0)
   const group = h.row(h.column, 'group', 100)
@@ -199,9 +199,9 @@ it('uses outer group geometry and keeps the preceding Turn in a gap', () => {
   for (const collapsed of [false, true]) {
     body.toggleAttribute('hidden', collapsed)
     h.column.scrollTop = 80
-    expect(h.viewport.readVisibleTurn()).toBe(2)
+    expect(h.viewport.readVisibleTurn()).toBe(3)
     h.column.scrollTop = 160
-    expect(h.viewport.readVisibleTurn()).toBe(2)
+    expect(h.viewport.readVisibleTurn()).toBe(3)
     h.column.scrollTop = 240
     expect(h.viewport.readVisibleTurn()).toBe(3)
   }
@@ -210,10 +210,10 @@ it('uses outer group geometry and keeps the preceding Turn in a gap', () => {
   inserted.dataset.chatTurn = '0'
   h.column.prepend(inserted)
   h.column.scrollTop = 160
-  expect(h.viewport.readVisibleTurn()).toBe(2)
+  expect(h.viewport.readVisibleTurn()).toBe(3)
 })
 
-it('reads only the supplied column and reuses a known Turn landing', () => {
+it('reads only the supplied column and resolves the visible Turn from geometry', () => {
   const h = fixture()
   const list = document.createElement('div')
   h.column.replaceWith(list)
@@ -232,9 +232,7 @@ it('reads only the supplied column and reuses a known Turn landing', () => {
   vi.spyOn(rail, 'getBoundingClientRect').mockImplementation(() => { throw new Error('measured the rail') })
   expect(h.viewport.readVisibleTurn()).toBe(7)
   expect(h.viewport.scrollToTurn(7)?.turn).toBe(7)
-  vi.spyOn(row, 'getBoundingClientRect').mockClear()
   expect(h.viewport.readVisibleTurn()).toBe(7)
-  expect(vi.spyOn(row, 'getBoundingClientRect')).not.toHaveBeenCalled()
   h.viewport.detach()
   expect(h.viewport.readVisibleTurn()).toBeNull()
 })

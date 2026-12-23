@@ -159,7 +159,12 @@ export class ChatReading {
       if (scroll === null || scroll.metrics.floor <= 0.5) return
       this.cancelPending()
       this.viewport.rememberReadingAnchor()
-      this.publish({ ...this.state, followingTail: false, readDirection: 'previous' })
+      // At the top no scroll event follows an upward wheel; resolve the visible Turn now so the
+      // window can slide and load older content from the intent itself. Drop any cached landing
+      // turn first: it can still name the latest Turn after layout moved under the same offset.
+      this.viewport.invalidate()
+      const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.state.activeTurn
+      this.publish({ ...this.state, followingTail: false, activeTurn, readDirection: 'previous' })
       return
     }
     if (intent === 'gesture') {
@@ -196,8 +201,8 @@ export class ChatReading {
     if (landing === null) return
     this.cancelPending()
     const following = this.follow.nearBottom(landing.metrics)
-    const activeTurn = following ? this.viewport.latestTurn
-      : landing.turn ?? this.viewport.readVisibleTurn(landing.metrics) ?? this.state.activeTurn
+    const activeTurn = this.viewport.readVisibleTurn(landing.metrics)
+      ?? landing.turn ?? (following ? this.viewport.latestTurn : this.state.activeTurn)
     this.commit(landing, following, activeTurn, following, true)
     if (!this.state.followingTail) this.viewport.rememberReadingAnchor()
     if (!this.state.followingTail && landing.position === null) {
@@ -250,7 +255,8 @@ export class ChatReading {
       this.pendingAwayFromBottom = false
       this.cancelPending()
       this.viewport.rememberReadingAnchor()
-      this.publish({ ...this.state, followingTail: false, readDirection: 'previous' })
+      const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.state.activeTurn
+      this.publish({ ...this.state, followingTail: false, activeTurn, readDirection: 'previous' })
     }
     if (!scroll.movedByReader && this.state.followingTail && !selecting) {
       this.followTail()

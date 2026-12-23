@@ -153,7 +153,11 @@ export function ChatView({
   const visibleNavigationItems = useMemo(() => visibleTurnSet === null
     ? turnNavigationItems
     : turnNavigationItems.filter(item => visibleTurnSet.has(item.turn)), [turnNavigationItems, visibleTurnSet])
-  const railItems = allRailItems
+  // Only the three windowed Turns count as loaded; every other known Turn stays an outline mark.
+  const railItems = useMemo(
+    () => mergeTurnRailItems(visibleNavigationItems, inheritedFolded ? undefined : turnOutline),
+    [visibleNavigationItems, turnOutline, inheritedFolded],
+  )
   const inbox = useProjection('inbox') as InboxState | undefined
   // Workspace root off the session list row: path summaries display relative to it.
   const cwd = useSessions(s => s.byId[sessionId]?.cwd)
@@ -308,30 +312,42 @@ export function ChatView({
     const direction = scroll.readDirection ?? null
     if (active === null || direction === null) return
     const around = windowTurnsAround(loadedTurns, effectiveCenter)
-    const atDirectionEdge = direction === 'previous' ? active === around[0] : active === around.at(-1)
-    if (atDirectionEdge && turnWindow.center !== active) {
-      setTurnWindow({ ready: true, center: active })
+    const scroller = scroll.listRef.current?.closest('[data-conversation-scroll]') ?? null
+    const atTop = scroller !== null && scroller.scrollTop <= 0.5
+    const atBottom = scroller !== null
+      && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 0.5
+    const reached = direction === 'previous'
+      ? active === around[0] || atTop
+      : active === around.at(-1) || atBottom
+    const targetTurn = direction === 'previous' ? around[0] : around.at(-1)
+    if (reached && targetTurn !== undefined && turnWindow.center !== targetTurn) {
+      setTurnWindow({ ready: true, center: targetTurn })
     }
   }, [
     scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection,
-    turnWindow, effectiveCenter, loadedTurns, latestLoadedTurn,
+    turnWindow, effectiveCenter, loadedTurns, latestLoadedTurn, scroll.listRef,
   ])
   useEffect(() => {
     if (!turnWindow.ready || loadingTurnRef.current !== null || !hasMore) return
     const active = scroll.activeTurn
     if (active === null || scroll.readDirection !== 'previous') return
     const around = windowTurnsAround(loadedTurns, effectiveCenter)
-    if (active !== around[0] || loadedTurns.some(turn => turn < active)) return
-    const target = [...allRailItems].reverse().find(item => item.turn < active)
+    const edgeTurn = around[0]
+    if (edgeTurn === undefined) return
+    const scroller = scroll.listRef.current?.closest('[data-conversation-scroll]') ?? null
+    const atTop = scroller !== null && scroller.scrollTop <= 0.5
+    if (active !== edgeTurn && !atTop) return
+    if (loadedTurns.some(turn => turn < edgeTurn)) return
+    const target = [...allRailItems].reverse().find(item => item.turn < edgeTurn)
     if (target === undefined) {
-      const key = `${active}:older-page`
+      const key = `${edgeTurn}:older-page`
       if (requestedTurnRef.current === key) return
       requestedTurnRef.current = key
       scroll.requestOlderWindow()
       return
     }
     if (target.anchor.kind !== 'unloaded') return
-    const key = `${active}:${target.turn}`
+    const key = `${edgeTurn}:${target.turn}`
     if (requestedTurnRef.current === key) return
     requestedTurnRef.current = key
     loadingTurnRef.current = target.turn
@@ -349,7 +365,7 @@ export function ChatView({
     })
   }, [
     turnWindow.ready, scroll.activeTurn, scroll.readDirection, effectiveCenter,
-    loadedTurns, allRailItems, loadThrough, hasMore, loadingTurn, scroll.requestOlderWindow,
+    loadedTurns, allRailItems, loadThrough, hasMore, loadingTurn, scroll.requestOlderWindow, scroll.listRef,
   ])
   useLayoutEffect(() => {
     const turn = pendingNavigateRef.current

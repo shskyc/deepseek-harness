@@ -5168,12 +5168,15 @@ it('does not infer menu targets from links or data attributes inside a plugin fl
 })
 
 describe('ChatView sliding turn window', () => {
-  it('shows the latest three turns and slides when an older loaded rail mark is chosen', async () => {
+  it('shows the latest three turns and slides when an older rail mark is chosen', async () => {
     const nodes = [1, 2, 3, 4, 5].flatMap(turn => [
       userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
       assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
     ])
     const h = makeHarness({ nodes })
+    h.setOutline([1, 2, 3, 4, 5].map(turn => ({
+      turn, seq: turn * 10 - 2, prompt: `prompt ${String(turn)}`, response: `answer ${String(turn)}`,
+    })))
     const view = render(<h.ChatView {...h.props} />)
     await waitFor(() => { expect(view.queryByText('prompt 1')).toBeNull() })
     expect(view.queryByText('prompt 2')).toBeNull()
@@ -5182,7 +5185,12 @@ describe('ChatView sliding turn window', () => {
     expect(view.getByText('prompt 5')).toBeTruthy()
     const rail = view.getByRole('navigation', { name: '轮次导航' })
     expect(within(rail).getAllByRole('button')).toHaveLength(5)
-    fireEvent.click(within(rail).getByRole('button', { name: '跳转到第 2 轮' }))
+    const loadedLabels = within(rail).getAllByRole('button')
+      .map(button => button.getAttribute('aria-label') ?? '')
+      .filter(label => label.startsWith('跳转到第'))
+    expect(loadedLabels).toHaveLength(3)
+    expect(within(rail).getByRole('button', { name: '加载并跳转到第 2 轮' })).toBeTruthy()
+    fireEvent.click(within(rail).getByRole('button', { name: '加载并跳转到第 2 轮' }))
     await waitFor(() => {
       expect(view.getByText('prompt 1')).toBeTruthy()
       expect(view.queryByText('prompt 5')).toBeNull()
@@ -5208,6 +5216,32 @@ describe('ChatView sliding turn window', () => {
     expect(h.loadThrough).not.toHaveBeenCalled()
     fireEvent.wheel(scroller, { deltaY: -10 })
     await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(4) })
+  })
+
+  it('slides and loads the previous turn from an upward wheel already at the top', async () => {
+    const nodes = [34, 35, 36].flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes }, { hasMore: true })
+    h.setOutline(Array.from({ length: 36 }, (_, index) => ({
+      turn: index + 1,
+      seq: (index + 1) * 10 - 2,
+      prompt: `prompt ${String(index + 1)}`,
+      response: '',
+    })))
+    const view = render(<h.ChatView {...h.props} />)
+    await view.findByRole('button', { name: '跳转到第 36 轮' })
+    const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+    installScrollMetrics(scroller, 1_200, 300)
+    scroller.scrollTop = 0
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[data-chat-turn]')]
+    for (const [index, row] of rows.entries()) {
+      row.getBoundingClientRect = () => new DOMRect(0, index * 100 - scroller.scrollTop, 500, 100)
+    }
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 300)
+    fireEvent.wheel(scroller, { deltaY: -10 })
+    await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(328) })
   })
 
   it('loads the outlined turn before the window after wheel-scrolling to the top', async () => {

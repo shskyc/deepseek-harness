@@ -822,36 +822,37 @@ export class ChatViewport {
   }
 
   /**
-   * Approximate the active Turn by binary-searching outer Node/Group boxes.
-   * Gaps retain the last visited Turn candidate, not necessarily the immediate predecessor.
-   * A known landing bypasses measurement while its position is unchanged.
+   * Resolve the active Turn from what is actually visible: any Turn with at least
+   * one pixel inside the viewport counts, and when several are visible the later
+   * Turn wins. Ties prefer the upper row.
    * @param metrics - reusable scroll metrics; omitted callers request a fresh read.
-   * @returns the Turn near the reading line, or null while detached or empty.
+   * @returns the Turn visible in the viewport, or the first loaded Turn when none is.
    */
   readVisibleTurn(metrics = this.metrics()): number | null {
-    const knownTurn = this.observation.landing?.turn
-    if (knownTurn != null && metrics?.top === this.observation.top) return knownTurn
     const elements = this.elements
     const first = this.turns[0]
     if (elements === null || metrics === null || first === undefined) return null
-    const line = elements.scroller.getBoundingClientRect().top + Math.min(96, metrics.height * 0.2)
+    const viewportTop = elements.scroller.getBoundingClientRect().top
+    const viewportBottom = viewportTop + metrics.height
     // Slot anchors use display:contents: measure their rows, not the anchor's empty box.
     const rows = (elements.column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? elements.column).children
     let low = 0
     let high = rows.length
-    let reading = first.turn
     while (low < high) {
       const middle = (low + high) >>> 1
-      const row = rows[middle] as Element
-      if (row.getBoundingClientRect().top > line) high = middle
-      else {
-        const value = row.getAttribute('data-chat-turn')
-        const turn = value === null ? NaN : Number(value)
-        if (Number.isSafeInteger(turn)) reading = turn
-        low = middle + 1
-      }
+      const rect = (rows[middle] as Element).getBoundingClientRect()
+      if (rect.top < viewportBottom) low = middle + 1
+      else high = middle
     }
-    return reading
+    for (let index = low - 1; index >= 0; index--) {
+      const row = rows[index] as Element
+      const rect = row.getBoundingClientRect()
+      if (rect.bottom <= rect.top || rect.top >= viewportBottom || rect.bottom <= viewportTop) continue
+      const value = row.getAttribute('data-chat-turn')
+      const turn = value === null ? NaN : Number(value)
+      if (Number.isSafeInteger(turn)) return turn
+    }
+    return first.turn
   }
 
   /**
