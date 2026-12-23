@@ -823,10 +823,10 @@ export class ChatViewport {
 
   /**
    * Resolve the active Turn from what is actually visible: any Turn with at least
-   * one pixel inside the viewport counts, and when several are visible the later
-   * Turn wins. Ties prefer the upper row.
+   * one pixel inside the visible transcript (above the composer overlay) counts.
+   * When several Turns are visible, the topmost one is current.
    * @param metrics - reusable scroll metrics; omitted callers request a fresh read.
-   * @returns the Turn visible in the viewport, or the first loaded Turn when none is.
+   * @returns the topmost visible Turn, or the first loaded Turn when none is.
    */
   readVisibleTurn(metrics = this.metrics()): number | null {
     const elements = this.elements
@@ -843,13 +843,14 @@ export class ChatViewport {
     while (low < high) {
       const middle = (low + high) >>> 1
       const rect = (rows[middle] as Element).getBoundingClientRect()
-      if (rect.top < viewportBottom) low = middle + 1
+      if (rect.bottom <= viewportTop) low = middle + 1
       else high = middle
     }
-    for (let index = low - 1; index >= 0; index--) {
+    for (let index = low; index < rows.length; index++) {
       const row = rows[index] as Element
       const rect = row.getBoundingClientRect()
-      if (rect.bottom <= rect.top || rect.top >= viewportBottom || rect.bottom <= viewportTop) continue
+      if (rect.top >= viewportBottom) break
+      if (rect.bottom <= rect.top || rect.bottom <= viewportTop) continue
       const value = row.getAttribute('data-chat-turn')
       const turn = value === null ? NaN : Number(value)
       if (Number.isSafeInteger(turn)) return turn

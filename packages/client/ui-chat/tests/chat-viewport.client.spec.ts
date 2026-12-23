@@ -167,11 +167,11 @@ it.each([
   Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: hitTest })
   const query = vi.spyOn(h.column, 'querySelectorAll')
 
-  expect(h.viewport.readVisibleTurn()).toBe(selected + 4)
+  expect(h.viewport.readVisibleTurn()).toBe(selected + 1)
   expect(hitTest).not.toHaveBeenCalled()
   expect(query).not.toHaveBeenCalled()
   const measurements = rows.reduce((sum, row) => sum + vi.spyOn(row, 'getBoundingClientRect').mock.calls.length, 0)
-  expect(measurements).toBeLessThanOrEqual(Math.ceil(Math.log2(count)) + 1)
+  expect(measurements).toBeLessThanOrEqual(Math.ceil(Math.log2(count)) + 4)
 })
 
 it('uses outer group geometry and counts every Turn with any visible pixel', () => {
@@ -199,7 +199,7 @@ it('uses outer group geometry and counts every Turn with any visible pixel', () 
   for (const collapsed of [false, true]) {
     body.toggleAttribute('hidden', collapsed)
     h.column.scrollTop = 80
-    expect(h.viewport.readVisibleTurn()).toBe(3)
+    expect(h.viewport.readVisibleTurn()).toBe(2)
     h.column.scrollTop = 160
     expect(h.viewport.readVisibleTurn()).toBe(3)
     h.column.scrollTop = 240

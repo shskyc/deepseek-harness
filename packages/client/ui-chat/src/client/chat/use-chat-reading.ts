@@ -182,8 +182,17 @@ export class ChatReading {
     if (intent === 'towardBottom') {
       this.holdUntil = 0
       const scroll = this.viewport.readScroll()
-      this.setDirection('next')
-      if (scroll !== null) this.updateEdge(scroll.metrics)
+      if (scroll === null) {
+        this.setDirection('next')
+        return
+      }
+      this.viewport.invalidate()
+      const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.state.activeTurn
+      const atTop = scroll.metrics.top <= 0.5
+      const atBottom = Math.abs(scroll.metrics.top - scroll.metrics.floor) <= 0.5
+      this.publish({
+        ...this.state, activeTurn, readDirection: 'next', atTop, atBottom,
+      })
       return
     }
     this.holdUntil = 0
