@@ -21,8 +21,10 @@ export function windowTurnsAround(
   if (turns.length <= limit) return turns
   const index = center === null ? -1 : turns.indexOf(center)
   if (index < 0) return turns.slice(-limit)
-  let start = Math.max(0, index - 1)
-  let end = Math.min(turns.length, index + 2)
+  const before = Math.floor((limit - 1) / 2)
+  const after = limit - 1 - before
+  let start = Math.max(0, index - before)
+  let end = Math.min(turns.length, index + 1 + after)
   if (end - start < limit) {
     if (start === 0) end = Math.min(turns.length, limit)
     else if (end === turns.length) start = Math.max(0, turns.length - limit)

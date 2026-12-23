@@ -2,10 +2,11 @@
 
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { CollapseTiming, FoldedReplies } from './presentation-policy.ts'
+import type { CollapseTiming, FoldedReplies, VisibleTurnLimit } from './presentation-policy.ts'
 import {
   COLLAPSE_TIMING_FIELD, DEFAULT_COLLAPSE_TIMING, DEFAULT_FOLDED_REPLIES, FOLDED_REPLIES_FIELD,
   DEFAULT_TRANSCRIPT_VIEW_MODE, LEGACY_TRANSCRIPT_VIEW_MODE, LEGACY_EXPANDED_TRANSCRIPT_VIEW_MODE, TRANSCRIPT_VIEW_FIELD,
+  DEFAULT_VISIBLE_TURN_LIMIT, VISIBLE_TURN_LIMIT_FIELD,
   type ChatSettings, type TranscriptViewMode,
 } from '../chat-settings.ts'
 
@@ -18,6 +19,8 @@ export class TranscriptViewPolicy {
   readonly collapseTiming: SnapshotStore<CollapseTiming> = createSnapshotStore<CollapseTiming>(DEFAULT_COLLAPSE_TIMING)
   /** Reactive folded-reply choice, keeping every reply until Host settings arrive. */
   readonly foldedReplies: SnapshotStore<FoldedReplies> = createSnapshotStore<FoldedReplies>(DEFAULT_FOLDED_REPLIES)
+  /** Reactive mounted Turn window size, defaulting to three Turns until Host settings arrive. */
+  readonly visibleTurnLimit: SnapshotStore<VisibleTurnLimit> = createSnapshotStore<VisibleTurnLimit>(DEFAULT_VISIBLE_TURN_LIMIT)
 
   /**
    * @param host - durable Chat settings scope.
@@ -65,6 +68,16 @@ export class TranscriptViewPolicy {
     void this.host.set(FOLDED_REPLIES_FIELD, replies)
   }
 
+  /**
+   * Publish and persist how many Turns stay mounted around the current Turn.
+   * @param limit - odd mounted Turn count (3, 5, 7, or 9).
+   */
+  setVisibleTurnLimit(limit: VisibleTurnLimit): void {
+    if (this.visibleTurnLimit.getSnapshot() === limit) return
+    this.visibleTurnLimit.set(limit)
+    void this.host.set(VISIBLE_TURN_LIMIT_FIELD, limit)
+  }
+
   /** Adopt the latest accepted Host section without writing it back. */
   private adopt(): void {
     const section = this.host.getSnapshot().value
@@ -77,5 +90,7 @@ export class TranscriptViewPolicy {
     if (this.collapseTiming.getSnapshot() !== timing) this.collapseTiming.set(timing)
     const replies = section.foldedReplies ?? DEFAULT_FOLDED_REPLIES
     if (this.foldedReplies.getSnapshot() !== replies) this.foldedReplies.set(replies)
+    const limit = section.visibleTurnLimit ?? DEFAULT_VISIBLE_TURN_LIMIT
+    if (this.visibleTurnLimit.getSnapshot() !== limit) this.visibleTurnLimit.set(limit)
   }
 }

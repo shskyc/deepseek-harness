@@ -10,7 +10,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { TranscriptViewRow, type TranscriptViewRowProps } from '../src/client/settings/TranscriptViewRow.tsx'
 import { PerformanceUsageRow } from '../src/client/settings/PerformanceUsageRow.tsx'
-import type { LinkOpening, PerformanceUsageMode, TranscriptViewMode } from '../src/chat-settings.ts'
+import type { LinkOpening, PerformanceUsageMode, TranscriptViewMode, VisibleTurnLimit } from '../src/chat-settings.ts'
 import { LinkOpeningRow } from '../src/client/settings/LinkOpeningRow.tsx'
 import { en, zh } from '../src/client/locale.ts'
 import type { CollapseTiming, FoldedReplies } from '../src/client/presentation-policy.ts'
@@ -40,9 +40,11 @@ function mount(mode: TranscriptViewMode = 'standard', dictionary: typeof en | ty
   const source = createSnapshotStore<TranscriptViewMode>(mode)
   const collapseTiming = createSnapshotStore<CollapseTiming>('completion')
   const foldedReplies = createSnapshotStore<FoldedReplies>('all')
+  const visibleTurnLimit = createSnapshotStore<VisibleTurnLimit>(3)
   const setTranscriptView = vi.fn((next: TranscriptViewMode) => { source.set(next) })
   const setCollapseTiming = vi.fn((next: CollapseTiming) => { collapseTiming.set(next) })
   const setFoldedReplies = vi.fn((next: FoldedReplies) => { foldedReplies.set(next) })
+  const setVisibleTurnLimit = vi.fn((next: VisibleTurnLimit) => { visibleTurnLimit.set(next) })
   const props: TranscriptViewRowProps = {
     usePanelInfo: selector => selector({ activePanelId: null }),
     useSessions: emptySessions(),
@@ -56,13 +58,18 @@ function mount(mode: TranscriptViewMode = 'standard', dictionary: typeof en | ty
     useTranscriptView: bindSnapshotSelector(source),
     useCollapseTiming: bindSnapshotSelector(collapseTiming),
     useFoldedReplies: bindSnapshotSelector(foldedReplies),
+    useVisibleTurnLimit: bindSnapshotSelector(visibleTurnLimit),
     setTranscriptView,
     setCollapseTiming,
     setFoldedReplies,
+    setVisibleTurnLimit,
     t: makeTranslate(dictionary),
   }
   render(<TranscriptViewRow {...props} />)
-  return { setTranscriptView, setCollapseTiming, setFoldedReplies, collapseTiming, foldedReplies, props }
+  return {
+    setTranscriptView, setCollapseTiming, setFoldedReplies, setVisibleTurnLimit,
+    collapseTiming, foldedReplies, visibleTurnLimit, props,
+  }
 }
 
 describe('TranscriptViewRow', () => {
@@ -82,7 +89,7 @@ describe('TranscriptViewRow', () => {
     const titleElement = screen.getByText(title)
     expect(screen.getByText(detailTitle).compareDocumentPosition(titleElement) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(screen.getByText(description)).toBeDefined()
-    expect(screen.getAllByRole('button')).toHaveLength(3)
+    expect(screen.getAllByRole('button')).toHaveLength(4)
     const trigger = screen.getByRole('button', { name: completion })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(trigger)
@@ -121,7 +128,7 @@ describe('TranscriptViewRow', () => {
   it('omits the folded-reply choice while Verbose never folds a Turn', () => {
     const b = mount('verbose')
     expect(screen.queryByText('Replies After Collapse')).toBeNull()
-    expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(screen.getAllByRole('button')).toHaveLength(3)
     fireEvent.click(screen.getByRole('button', { name: 'Verbose' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Standard' }))
     expect(b.setTranscriptView).toHaveBeenLastCalledWith('standard')
@@ -284,5 +291,16 @@ describe('PerformanceUsageRow', () => {
     expect(setPerformanceUsage).toHaveBeenCalledWith('compact')
     expect(screen.getAllByRole('button', { name: 'Compact' })).toHaveLength(1)
     expect(b.setTranscriptView).not.toHaveBeenCalled()
+  })
+
+  it('selects how many turns stay mounted around the current turn (3/5/7/9)', () => {
+    const b = mount()
+    expect(screen.getByText('Loaded turns')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '3 turns' }))
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['3 turns', '5 turns', '7 turns', '9 turns'])
+    fireEvent.click(screen.getByRole('menuitem', { name: '5 turns' }))
+    expect(b.setVisibleTurnLimit).toHaveBeenLastCalledWith(5)
+    expect(b.visibleTurnLimit.getSnapshot()).toBe(5)
+    expect(screen.getByRole('button', { name: '5 turns' })).toBeDefined()
   })
 })

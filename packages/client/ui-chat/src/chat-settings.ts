@@ -20,6 +20,18 @@ export type CollapseTiming = typeof COLLAPSE_TIMINGS[number]
 /** Preserve completion-time folding when no timing preference is saved. */
 export const DEFAULT_COLLAPSE_TIMING: CollapseTiming = 'completion'
 
+/** Field carrying how many Turns stay mounted around the current Turn. */
+export const VISIBLE_TURN_LIMIT_FIELD = 'visibleTurnLimit'
+
+/** Settings choices for the mounted Turn window; odd counts keep the current Turn centered. */
+export const VISIBLE_TURN_LIMITS = [3, 5, 7, 9] as const
+
+/** Mounted Turn window size. */
+export type VisibleTurnLimit = typeof VISIBLE_TURN_LIMITS[number]
+
+/** Default keeps the current Turn plus one before and one after. */
+export const DEFAULT_VISIBLE_TURN_LIMIT: VisibleTurnLimit = 3
+
 /** Field carrying which Assistant replies stay visible in a folded Turn. */
 export const FOLDED_REPLIES_FIELD = 'foldedReplies'
 
@@ -78,6 +90,8 @@ export interface ChatSettings {
   collapseTiming?: CollapseTiming
   /** Replies kept visible in a folded Turn; absence keeps every reply. */
   foldedReplies?: FoldedReplies
+  /** Mounted Turn window size; absence keeps the default three Turns. */
+  visibleTurnLimit?: VisibleTurnLimit
   /** Detail level for composer statistics and completed-Turn usage. */
   performanceUsage: PerformanceUsageMode
   /** Default destination for Chat HTTP(S) links. */
@@ -88,6 +102,7 @@ export interface ChatSettings {
 export const ChatSettingsFields = {
   [COLLAPSE_TIMING_FIELD]: z.union([...COLLAPSE_TIMINGS]).default(DEFAULT_COLLAPSE_TIMING),
   [FOLDED_REPLIES_FIELD]: z.union([...FOLDED_REPLIES]).default(DEFAULT_FOLDED_REPLIES),
+  [VISIBLE_TURN_LIMIT_FIELD]: z.union([...VISIBLE_TURN_LIMITS]).default(DEFAULT_VISIBLE_TURN_LIMIT),
   linkOpening: z.union(['sidebar', 'new-tab']).default(DEFAULT_LINK_OPENING),
   performanceUsage: z.union([...PERFORMANCE_USAGE_MODES]).default(DEFAULT_PERFORMANCE_USAGE),
   // Missing and unrecognized modes defer to the client's default.

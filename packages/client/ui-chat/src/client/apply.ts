@@ -189,7 +189,9 @@ export function apply(ctx: Context): void {
     }, LinkOpeningRow))
   })
   const transcriptView = new TranscriptViewPolicy(chatSettings, 'dshDesktop' in globalThis ? 'standard' : DEFAULT_TRANSCRIPT_VIEW_MODE)
-  const presentation = derivePresentationPolicy(transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies)
+  const presentation = derivePresentationPolicy(
+    transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies, transcriptView.visibleTurnLimit,
+  )
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
@@ -220,10 +222,12 @@ export function apply(ctx: Context): void {
         transcriptView: transcriptView.mode,
         collapseTiming: transcriptView.collapseTiming,
         foldedReplies: transcriptView.foldedReplies,
+        visibleTurnLimit: transcriptView.visibleTurnLimit,
       },
       setTranscriptView: (mode) => { transcriptView.setMode(mode) },
       setCollapseTiming: (timing) => { transcriptView.setCollapseTiming(timing) },
       setFoldedReplies: (replies) => { transcriptView.setFoldedReplies(replies) },
+      setVisibleTurnLimit: (limit) => { transcriptView.setVisibleTurnLimit(limit) },
     }),
   }, TranscriptViewRow))
 

@@ -184,6 +184,27 @@ describe('TranscriptViewPolicy', () => {
     expect(host.set).not.toHaveBeenCalled()
     policy.dispose()
   })
+
+  it('defaults to three visible turns and persists an explicit odd window size', () => {
+    const host = stubConfigForm<ChatSettings>()
+    const policy = new TranscriptViewPolicy(host.scope)
+    const changed = vi.fn()
+    const unsubscribe = policy.visibleTurnLimit.subscribe(changed)
+    try {
+      expect(policy.visibleTurnLimit.getSnapshot()).toBe(3)
+      policy.setVisibleTurnLimit(3)
+      expect(changed).not.toHaveBeenCalled()
+      policy.setVisibleTurnLimit(7)
+      expect(policy.visibleTurnLimit.getSnapshot()).toBe(7)
+      expect(changed).toHaveBeenCalledTimes(1)
+      expect(host.set).toHaveBeenCalledExactlyOnceWith('visibleTurnLimit', 7)
+      host.publish({ value: { linkOpening: 'sidebar', performanceUsage: 'detailed', visibleTurnLimit: 5 }, revision: 2 })
+      expect(policy.visibleTurnLimit.getSnapshot()).toBe(5)
+    } finally {
+      unsubscribe()
+      policy.dispose()
+    }
+  })
 })
 
 it('releases its subscription when the consuming plugin unloads', () => {

@@ -106,6 +106,7 @@ export function ChatView({
   const hasMore = useSession(s => s.hasMore) && !inheritedFolded
   const deferCompletedTurns = usePresentation(policy => policy.collapseTiming === 'next-input')
   const transcriptView = usePresentation(policy => policy.mode)
+  const visibleTurnLimit = usePresentation(policy => policy.visibleTurnLimit)
   // The rail's items are accumulated in the Chat snapshot, so this selector is
   // both the data and its change signal: the array identity moves only when a
   // Turn enters, leaves, or changes its preview.
@@ -141,7 +142,8 @@ export function ChatView({
   const effectiveCenter = turnWindow.center ?? latestLoadedTurn
   const visibleTurnSet = useMemo(() => !turnWindow.ready || effectiveCenter === null
     ? null
-    : new Set(windowTurnsAround(allTurns, effectiveCenter)), [turnWindow.ready, effectiveCenter, allTurns])
+    : new Set(windowTurnsAround(allTurns, effectiveCenter, visibleTurnLimit)),
+  [turnWindow.ready, effectiveCenter, allTurns, visibleTurnLimit])
   const visible = useMemo(() => visibleTurnSet === null
     ? { order: rawOrder, entries: rawEntries }
     : filterChatFlowByTurns({
@@ -293,10 +295,11 @@ export function ChatView({
       || (latestLoadedTurn !== null && visibleTurnSet.has(latestLoadedTurn)),
     transcriptView,
   })
+  const currentTurn = turnWindow.center ?? scroll.activeTurn
   const loadingTurnRef = useRef<number | null>(null)
   const requestedTurnRef = useRef<string | null>(null)
   const pendingNavigateRef = useRef<number | null>(null)
-  const lastWindowShiftRef = useRef<{ readonly serial: number; readonly direction: 'previous' | 'next' } | null>(null)
+  const lastWindowShiftRef = useRef<number | null>(null)
   const [loadingTurn, setLoadingTurn] = useState<number | null>(null)
   useLayoutEffect(() => {
     if (!scroll.initialized) return
@@ -305,43 +308,33 @@ export function ChatView({
       return
     }
     if (pendingNavigateRef.current !== null) return
-    if (scroll.followingTail) {
-      if (latestLoadedTurn !== null && turnWindow.center !== latestLoadedTurn) {
-        setTurnWindow({ ready: true, center: latestLoadedTurn })
-      }
-      return
-    }
     const active = scroll.activeTurn
-    const direction = scroll.readDirection ?? null
-    if (active === null || direction === null) return
-    const around = windowTurnsAround(loadedTurns, effectiveCenter)
+    if (active === null) return
+    let target = active
     const list = scroll.listRef.current
     const scroller = list?.closest('[data-conversation-scroll]') ?? list ?? null
-    const atTop = scroller !== null && scroller.scrollTop <= 0.5
-    const atBottom = scroller !== null
-      && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 0.5
-    // Shift only when the reader reaches the physical edge of the mounted window; using the
-    // active Turn alone cascades to turn 1 / the last turn whenever three short Turns fit.
-    const reached = direction === 'previous' ? atTop : atBottom
-    const targetTurn = direction === 'previous' ? around[0] : around.at(-1)
-    if (!reached || targetTurn === undefined || turnWindow.center === targetTurn) return
+    const fitsViewport = scroller !== null && scroller.scrollHeight <= scroller.clientHeight + 0.5
+    if (fitsViewport && scroll.readDirection === 'next' && turnWindow.center !== null) {
+      const index = allTurns.indexOf(turnWindow.center)
+      const next = index >= 0 ? allTurns[index + 1] : undefined
+      if (next !== undefined) target = next
+    }
+    if (turnWindow.center === target) return
     const serial = scroll.readerSerial ?? 0
-    const last = lastWindowShiftRef.current
-    if (last !== null && last.serial === serial && last.direction === direction) return
-    lastWindowShiftRef.current = { serial, direction }
-    // The old reading row may be trimmed by this shift; capture where the reader is now.
+    if (lastWindowShiftRef.current === serial) return
+    lastWindowShiftRef.current = serial
+    // Keep the current Turn centered so the mounted window always has its neighbours.
     scroll.rememberReadingAnchor()
-    setTurnWindow({ ready: true, center: targetTurn })
+    setTurnWindow({ ready: true, center: target })
   }, [
-    scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection,
-    scroll.atTop, scroll.atBottom, scroll.readerSerial, scroll.rememberReadingAnchor,
-    turnWindow, effectiveCenter, loadedTurns, latestLoadedTurn, scroll.listRef,
+    scroll.initialized, scroll.activeTurn, scroll.readDirection, scroll.readerSerial, scroll.rememberReadingAnchor,
+    scroll.listRef, turnWindow.ready, turnWindow.center, latestLoadedTurn, allTurns,
   ])
   useEffect(() => {
     if (!turnWindow.ready || loadingTurnRef.current !== null || !hasMore) return
-    const active = scroll.activeTurn
+    const active = currentTurn
     if (active === null || scroll.readDirection !== 'previous') return
-    const around = windowTurnsAround(loadedTurns, effectiveCenter)
+    const around = windowTurnsAround(loadedTurns, effectiveCenter, visibleTurnLimit)
     const edgeTurn = around[0]
     if (edgeTurn === undefined) return
     const scroller = scroll.listRef.current?.closest('[data-conversation-scroll]') ?? null
@@ -374,9 +367,9 @@ export function ChatView({
       setLoadingTurn(null)
     })
   }, [
-    turnWindow.ready, scroll.activeTurn, scroll.readDirection, scroll.atTop, scroll.atBottom,
+    turnWindow.ready, currentTurn, scroll.readDirection, scroll.atTop, scroll.atBottom,
     effectiveCenter, loadedTurns, allRailItems, loadThrough, hasMore, loadingTurn,
-    scroll.requestOlderWindow, scroll.listRef,
+    scroll.requestOlderWindow, scroll.listRef, visibleTurnLimit,
   ])
   useLayoutEffect(() => {
     const turn = pendingNavigateRef.current
@@ -423,7 +416,7 @@ export function ChatView({
       {scroll.initialized && (
         <TurnNavigator
           items={railItems}
-          activeTurn={scroll.activeTurn}
+          activeTurn={currentTurn}
           busyTurn={scroll.busyTurn ?? loadingTurn}
           onNavigate={navigateRailItem}
           onHiddenBlur={focusTranscript}

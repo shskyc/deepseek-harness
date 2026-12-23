@@ -5339,7 +5339,7 @@ describe('ChatView sliding turn window', () => {
     },
   )
 
-  it('slides one window step per wheel even when three short Turns fit the viewport', async () => {
+  it('keeps the current Turn centered and slides one step per wheel in a short window', async () => {
     const nodes = [1, 2, 3, 4, 5, 6].flatMap(turn => [
       userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
       assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
@@ -5351,21 +5351,32 @@ describe('ChatView sliding turn window', () => {
     const metrics = installScrollMetrics(scroller, 900, 300)
     metrics.setLayout(900, 600)
     fireEvent.scroll(scroller)
+    const measureRows = () => {
+      const rows = [...view.container.querySelectorAll<HTMLElement>('[data-chat-turn]')]
+      for (const [index, row] of rows.entries()) {
+        row.getBoundingClientRect = () => new DOMRect(0, index * 100 - scroller.scrollTop, 500, 100)
+      }
+    }
+    measureRows()
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 300)
     fireEvent.wheel(scroller, { deltaY: -10 })
     metrics.setLayout(900, 0)
     fireEvent.scroll(scroller)
     fireEvent(scroller, new Event('scrollend'))
     await waitFor(() => { expect(view.getByText('prompt 3')).toBeTruthy() })
-    // All three mounted Turns now fit in the viewport; one upward wheel must add only turn 2.
+    expect(view.getByRole('button', { name: '跳转到第 4 轮' }).getAttribute('aria-current')).toBe('true')
+    // All three mounted Turns now fit in the viewport; each wheel still slides exactly one Turn.
+    measureRows()
     metrics.setLayout(200, 0)
     fireEvent.scroll(scroller)
     fireEvent.wheel(scroller, { deltaY: -10 })
     await waitFor(() => { expect(view.getByText('prompt 2')).toBeTruthy() })
     expect(view.queryByText('prompt 1')).toBeNull()
+    expect(view.getByRole('button', { name: '跳转到第 3 轮' }).getAttribute('aria-current')).toBe('true')
+    measureRows()
     fireEvent.wheel(scroller, { deltaY: 10 })
-    await waitFor(() => { expect(view.getByText('prompt 5')).toBeTruthy() })
-    expect(view.getByText('prompt 3')).toBeTruthy()
+    await waitFor(() => { expect(view.getByText('prompt 4')).toBeTruthy() })
     expect(view.queryByText('prompt 2')).toBeNull()
-    expect(view.queryByText('prompt 6')).toBeNull()
+    expect(view.getByRole('button', { name: '跳转到第 4 轮' }).getAttribute('aria-current')).toBe('true')
   })
 })

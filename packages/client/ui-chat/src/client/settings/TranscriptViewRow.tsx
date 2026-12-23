@@ -3,7 +3,7 @@
 import { useCallback } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { TRANSCRIPT_VIEW_MODES, type TranscriptViewMode } from '../../chat-settings.ts'
+import { TRANSCRIPT_VIEW_MODES, VISIBLE_TURN_LIMITS, type TranscriptViewMode, type VisibleTurnLimit } from '../../chat-settings.ts'
 import type { ChatKey } from '../locale.ts'
 import { COLLAPSE_TIMINGS, FOLDED_REPLIES, type CollapseTiming, type FoldedReplies } from '../presentation-policy.ts'
 import { PreferenceRow } from './PreferenceRow.tsx'
@@ -17,6 +17,8 @@ export interface TranscriptViewRowInjected {
     collapseTiming: SnapshotStore<CollapseTiming>
     /** Persisted folded-reply choice bound as useFoldedReplies. */
     foldedReplies: SnapshotStore<FoldedReplies>
+    /** Persisted mounted Turn window size bound as useVisibleTurnLimit. */
+    visibleTurnLimit: SnapshotStore<VisibleTurnLimit>
   }
   /** Change the work-details presentation. */
   setTranscriptView: (mode: TranscriptViewMode) => void
@@ -24,6 +26,8 @@ export interface TranscriptViewRowInjected {
   setCollapseTiming: (timing: CollapseTiming) => void
   /** Persist which Assistant replies stay visible in a folded Turn. */
   setFoldedReplies: (replies: FoldedReplies) => void
+  /** Persist how many Turns stay mounted around the current Turn. */
+  setVisibleTurnLimit: (limit: VisibleTurnLimit) => void
 }
 
 /** Full Settings-row props. */
@@ -56,17 +60,22 @@ const FOLDED_REPLY_LABELS = {
  * @returns the preference row.
  */
 export function TranscriptViewRow({
-  useTranscriptView, setTranscriptView, useCollapseTiming, setCollapseTiming, useFoldedReplies, setFoldedReplies, t,
+  useTranscriptView, setTranscriptView, useCollapseTiming, setCollapseTiming, useFoldedReplies, setFoldedReplies,
+  useVisibleTurnLimit, setVisibleTurnLimit, t,
 }: TranscriptViewRowProps) {
   const mode = useTranscriptView(value => value)
   const timing = useCollapseTiming(value => value)
   const replies = useFoldedReplies(value => value)
+  const visibleTurnLimit = useVisibleTurnLimit(value => value)
   const selectMode = useCallback((value: string) => { setTranscriptView(value as TranscriptViewMode) },
     [setTranscriptView])
   const selectTiming = useCallback((value: string) => { setCollapseTiming(value as CollapseTiming) },
     [setCollapseTiming])
   const selectReplies = useCallback((value: string) => { setFoldedReplies(value as FoldedReplies) },
     [setFoldedReplies])
+  const selectVisibleTurnLimit = useCallback((value: string) => {
+    setVisibleTurnLimit(Number(value) as VisibleTurnLimit)
+  }, [setVisibleTurnLimit])
   return (
     <>
       <PreferenceRow
@@ -95,6 +104,14 @@ export function TranscriptViewRow({
           onSelect={selectReplies}
         />
       )}
+      <PreferenceRow
+        title={t('settings.visibleTurns.title')}
+        description={t('settings.visibleTurns.description')}
+        value={String(visibleTurnLimit)}
+        selectedLabel={t('settings.visibleTurns.count', { count: visibleTurnLimit })}
+        options={VISIBLE_TURN_LIMITS.map(id => ({ id: String(id), label: t('settings.visibleTurns.count', { count: id }) }))}
+        onSelect={selectVisibleTurnLimit}
+      />
     </>
   )
 }
