@@ -109,7 +109,7 @@ export class ChatReading {
     const landing = this.viewport.scrollToBottom(this.follow, behavior)
     if (landing === null) return
     this.cancelPending()
-    this.commit(landing, true, this.viewport.latestTurn)
+    this.commit(landing, true, this.viewport.latestTurn, true, true)
   }
 
   /**
@@ -133,7 +133,7 @@ export class ChatReading {
       follow: this.follow,
       landedAtTail: (landing) => {
         this.cancelPending()
-        this.commit(landing, true, this.viewport.latestTurn)
+        this.commit(landing, true, this.viewport.latestTurn, true, true)
       },
       pending: () => this.pending || this.holding,
     })
@@ -198,7 +198,7 @@ export class ChatReading {
     const following = this.follow.nearBottom(landing.metrics)
     const activeTurn = following ? this.viewport.latestTurn
       : landing.turn ?? this.viewport.readVisibleTurn(landing.metrics) ?? this.state.activeTurn
-    this.commit(landing, following, activeTurn, following)
+    this.commit(landing, following, activeTurn, following, true)
     if (!this.state.followingTail) this.viewport.rememberReadingAnchor()
     if (!this.state.followingTail && landing.position === null) {
       const position = this.viewport.capturePosition()
@@ -217,7 +217,7 @@ export class ChatReading {
     this.pendingAwayFromBottom = false
     // An explicit turn jump detaches bottom follow even when the target lands at the floor.
     const following = landing.turn === null ? this.follow.nearBottom(landing.metrics) : false
-    this.commit(landing, following, landing.turn ?? (following ? this.viewport.latestTurn : this.state.activeTurn))
+    this.commit(landing, following, landing.turn ?? (following ? this.viewport.latestTurn : this.state.activeTurn), true, true)
     if (!following) this.viewport.rememberReadingAnchor()
   }
 
@@ -317,11 +317,18 @@ export class ChatReading {
   }
 
   private commit(
-    landing: ViewportLanding, followingTail: boolean, activeTurn: number | null, initialized = true,
+    landing: ViewportLanding, followingTail: boolean, activeTurn: number | null,
+    initialized = true, clearDirection = false,
   ): void {
     if (followingTail) this.store.save(null)
     else if (landing.position !== null) this.store.save(landing.position)
-    this.publish({ ...this.state, initialized, followingTail, activeTurn })
+    this.publish({
+      ...this.state,
+      initialized,
+      followingTail,
+      activeTurn,
+      ...(clearDirection ? { readDirection: null } : {}),
+    })
   }
 
   private setDirection(direction: 'previous' | 'next' | null): void {
