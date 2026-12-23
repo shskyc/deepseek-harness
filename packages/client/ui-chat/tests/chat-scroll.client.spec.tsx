@@ -26,7 +26,7 @@ function ScrollHarness({ input, onMotion }: {
   const state = useChatScroll(input)
   useLayoutEffect(() => { onMotion(state.motion) }, [onMotion, state.motion])
   return <>
-    <div ref={state.listRef} data-testid="scrollport" data-initialized={state.initialized}>
+    <div ref={state.listRef} data-testid="scrollport" data-initialized={state.initialized} data-direction={state.readDirection ?? ''} data-following={String(state.followingTail)}>
       <div ref={state.columnRef} data-testid="column" data-chat-flow="" />
       <div data-chat-turn-spacer="" />
     </div>
@@ -864,5 +864,36 @@ describe('Chat scroll: synchronous reader intent', () => {
     h.grow(1_000)
     h.resize()
     expect(h.scroller.scrollTop).toBe(500)
+  })
+
+  it('keeps reading direction previous when a layout anchor raises scrollTop', () => {
+    const h = mountAtBottom()
+    fireEvent.wheel(h.scroller, { deltaY: -80 })
+    h.scroller.scrollTop = 520
+    fireEvent.scroll(h.scroller)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(h.scroller.dataset.direction).toBe('previous')
+    // Native scroll anchoring compensates inserted content above by raising scrollTop.
+    h.scroller.scrollTop = 560
+    fireEvent.scroll(h.scroller)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(h.scroller.dataset.direction).toBe('previous')
+    expect(h.scroller.dataset.following).toBe('false')
+  })
+
+  it('does not follow the tail when a layout anchor clamps an upward reader to the floor', () => {
+    const h = mountAtBottom()
+    fireEvent.wheel(h.scroller, { deltaY: -80 })
+    h.scroller.scrollTop = 520
+    fireEvent.scroll(h.scroller)
+    act(() => { vi.advanceTimersByTime(500) })
+    // A layout jump lands at the floor without any toward-tail reader intent.
+    h.scroller.scrollTop = 600
+    fireEvent.scroll(h.scroller)
+    act(() => { vi.advanceTimersByTime(500) })
+    h.grow(1_200)
+    h.resize()
+    expect(h.scroller.scrollTop).toBe(600)
+    expect(h.scroller.dataset.following).toBe('false')
   })
 })

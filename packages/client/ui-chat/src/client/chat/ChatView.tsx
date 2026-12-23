@@ -321,11 +321,13 @@ export function ChatView({
       : active === around.at(-1) || atBottom
     const targetTurn = direction === 'previous' ? around[0] : around.at(-1)
     if (reached && targetTurn !== undefined && turnWindow.center !== targetTurn) {
+      // The old reading row may be trimmed by this shift; capture where the reader is now.
+      scroll.rememberReadingAnchor()
       setTurnWindow({ ready: true, center: targetTurn })
     }
   }, [
     scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection,
-    scroll.atTop, scroll.atBottom,
+    scroll.atTop, scroll.atBottom, scroll.rememberReadingAnchor,
     turnWindow, effectiveCenter, loadedTurns, latestLoadedTurn, scroll.listRef,
   ])
   useEffect(() => {

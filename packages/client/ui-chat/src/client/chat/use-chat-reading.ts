@@ -42,6 +42,7 @@ export class ChatReading {
   private holdUntil = 0
   /** The pending reader movement was toward earlier content; a later clamp cannot re-lock follow. */
   private pendingAwayFromBottom = false
+  private gestureHeld = false
 
   constructor(
     private readonly viewport: ChatViewport,
@@ -158,6 +159,7 @@ export class ChatReading {
   onIntent(intent: ReaderInputIntent): void {
     this.interruptFollow()
     if (intent === 'awayFromBottom') {
+      this.gestureHeld = false
       this.holdUntil = 0
       this.pendingAwayFromBottom = false
       const scroll = this.viewport.readScroll()
@@ -177,11 +179,13 @@ export class ChatReading {
       return
     }
     if (intent === 'gesture') {
+      this.gestureHeld = true
       this.holdUntil = Date.now() + READER_GESTURE_HOLD_MS
       this.setDirection(null)
       return
     }
     if (intent === 'towardBottom') {
+      this.gestureHeld = false
       this.holdUntil = 0
       const scroll = this.viewport.readScroll()
       if (scroll === null) {
@@ -197,11 +201,13 @@ export class ChatReading {
       })
       return
     }
+    this.gestureHeld = false
     this.holdUntil = 0
   }
 
   /** End a pointer/touch gesture that did not deliver a scroll; a text selection pins reading. */
   onIntentEnd(): void {
+    this.gestureHeld = false
     this.holdUntil = 0
     if (this.selecting && this.state.followingTail) {
       this.cancelPending()
@@ -246,6 +252,11 @@ export class ChatReading {
     if (!following) this.viewport.rememberReadingAnchor()
   }
 
+  /** Capture the visible reading row before a sliding window changes which rows exist. */
+  readonly rememberReadingAnchor = (): void => {
+    this.viewport.rememberReadingAnchor()
+  }
+
   /**
    * Retain reading policy while history changes the anchor's geometry.
    * @param landing - compensated position that retains the current reading policy.
@@ -267,7 +278,7 @@ export class ChatReading {
     const selecting = this.selecting
     // A clamp or layout movement during reader input is not proof the reader returned to the tail.
     if (!scroll.movedByReader && (this.pending || this.holding || selecting)) return
-    const heldGesture = this.holding
+    const heldGesture = this.gestureHeld
     if (scroll.movedByReader) this.holdUntil = 0
     this.updateEdge(scroll.metrics)
     // A pointer/touch gesture's first upward scroll owns the viewport before the sample interval,
@@ -285,6 +296,7 @@ export class ChatReading {
       return
     }
     if (scroll.movedByReader && !selecting
+      && this.state.readDirection !== 'previous'
       && Math.abs(scroll.metrics.top - scroll.metrics.floor) < 1) {
       this.followTail()
       this.sampled?.({ position: null, movedByReader: true, followingTail: true })
@@ -292,7 +304,8 @@ export class ChatReading {
     }
     if (scroll.movedByReader) {
       this.pendingAwayFromBottom = scroll.movedAwayFromBottom === true
-      this.setDirection(scroll.movedAwayFromBottom === true ? 'previous' : 'next')
+      if (scroll.movedAwayFromBottom === true) this.setDirection('previous')
+      else if (this.state.readDirection !== 'previous' || heldGesture) this.setDirection('next')
     }
     if (selecting && this.state.followingTail) {
       this.pendingAwayFromBottom = false

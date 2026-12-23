@@ -38,6 +38,7 @@ interface ChatScrollState extends ChatReadingState {
   readonly historyPending: boolean
   readonly historyEdgeRef: (element: HTMLDivElement | null) => void
   readonly returnToBottom: () => void
+  readonly rememberReadingAnchor: () => void
   readonly motion: FlowMotionRows
 }
 
@@ -218,5 +219,6 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     historyInputHeld,
     historyEdgeRef: viewport.setHistoryEdge,
     returnToBottom,
+    rememberReadingAnchor: reading.rememberReadingAnchor,
   }
 }
