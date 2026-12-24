@@ -309,9 +309,12 @@ export function ChatView({
     }
     if (pendingNavigateRef.current !== null) return
     if (scroll.followingTail) {
-      // Keep the latest Turn mounted while centering the second-to-last one, so the tail
-      // window is [L-2, L-1, L] and a newly sent message is visible immediately.
-      const tailCenter = loadedTurns.length >= 3 ? loadedTurns[loadedTurns.length - 2] : latestLoadedTurn
+      // Keep the latest Turn mounted and the current Turn centered at the tail:
+      // for an odd limit this picks [L-(limit-1) .. L] with the middle Turn current.
+      const half = (visibleTurnLimit - 1) / 2
+      const tailCenter = loadedTurns.length > 2
+        ? loadedTurns[Math.max(0, loadedTurns.length - 1 - half)] ?? latestLoadedTurn
+        : latestLoadedTurn
       if (tailCenter !== null && tailCenter !== undefined && turnWindow.center !== tailCenter) {
         setTurnWindow({ ready: true, center: tailCenter })
       }

@@ -47,6 +47,7 @@ export class ChatReading {
   private gestureHeld = false
   private readerSerial = 0
   private tailMounted = true
+  private pinnedTurn: number | null = null
 
   constructor(
     private readonly viewport: ChatViewport,
@@ -168,6 +169,7 @@ export class ChatReading {
    * @param intent - classified reader input.
    */
   onIntent(intent: ReaderInputIntent): void {
+    this.pinnedTurn = null
     this.interruptFollow()
     if (intent === 'awayFromBottom') {
       this.gestureHeld = false
@@ -236,6 +238,7 @@ export class ChatReading {
 
   /** Restore the Session's semantic position, or follow the tail when none is saved. */
   restore(): void {
+    this.pinnedTurn = null
     this.holdUntil = 0
     this.pendingAwayFromBottom = false
     const saved = this.store.read()
@@ -264,6 +267,7 @@ export class ChatReading {
     this.holdUntil = 0
     this.pendingAwayFromBottom = false
     // An explicit turn jump detaches bottom follow even when the target lands at the floor.
+    this.pinnedTurn = landing.turn
     const following = landing.turn === null ? this.follow.nearBottom(landing.metrics) : false
     this.commit(landing, following, landing.turn ?? (following ? this.viewport.latestTurn : this.state.activeTurn), true, true)
     if (!following) this.viewport.rememberReadingAnchor()
@@ -297,6 +301,7 @@ export class ChatReading {
     if (!scroll.movedByReader && (this.pending || this.holding || selecting)) return
     const heldGesture = this.gestureHeld
     if (scroll.movedByReader) {
+      this.pinnedTurn = null
       this.readerSerial += 1
       this.holdUntil = 0
     }
@@ -429,7 +434,7 @@ export class ChatReading {
     if (this.pending) return
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
-    const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.viewport.latestTurn
+    const activeTurn = this.pinnedTurn ?? this.viewport.readVisibleTurn(scroll.metrics) ?? this.viewport.latestTurn
     this.updateEdge(scroll.metrics)
     this.publish({ ...this.state, initialized: true, activeTurn })
   }
@@ -462,7 +467,7 @@ export class ChatReading {
       position = followingTail ? null : this.viewport.capturePosition()
       this.viewport.acknowledge(scroll.metrics)
       if (followingTail || position !== null) this.store.save(position)
-      const activeTurn = this.viewport.readVisibleTurn(scroll.metrics) ?? this.viewport.latestTurn
+      const activeTurn = this.pinnedTurn ?? this.viewport.readVisibleTurn(scroll.metrics) ?? this.viewport.latestTurn
       this.publish({ ...this.state, initialized: true, followingTail, activeTurn })
       if (!followingTail) this.viewport.rememberReadingAnchor()
     }
