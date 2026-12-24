@@ -389,7 +389,10 @@ export function ChatView({
     scroll.navigateToTurn(item)
   }, [visibleTurnSet, allRailItems, scroll.navigateToTurn])
   const navigateRailItem = useCallback((item: Parameters<typeof scroll.navigateToTurn>[0]) => {
+    lastWindowShiftRef.current = null
     if (visibleTurnSet?.has(item.turn) === true) {
+      // A rail jump is an explicit navigation: make the clicked Turn current and centered.
+      setTurnWindow({ ready: true, center: item.turn })
       scroll.navigateToTurn(item)
     } else {
       pendingNavigateRef.current = item.turn
