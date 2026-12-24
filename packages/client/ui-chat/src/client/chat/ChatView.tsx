@@ -295,7 +295,7 @@ export function ChatView({
       || (latestLoadedTurn !== null && visibleTurnSet.has(latestLoadedTurn)),
     transcriptView,
   })
-  const currentTurn = turnWindow.center ?? scroll.activeTurn
+  const currentTurn = loadedTurns.length <= 2 ? scroll.activeTurn : (turnWindow.center ?? scroll.activeTurn)
   const loadingTurnRef = useRef<number | null>(null)
   const requestedTurnRef = useRef<string | null>(null)
   const pendingNavigateRef = useRef<number | null>(null)
@@ -308,6 +308,15 @@ export function ChatView({
       return
     }
     if (pendingNavigateRef.current !== null) return
+    if (scroll.followingTail) {
+      // Keep the latest Turn mounted while centering the second-to-last one, so the tail
+      // window is [L-2, L-1, L] and a newly sent message is visible immediately.
+      const tailCenter = loadedTurns.length >= 3 ? loadedTurns[loadedTurns.length - 2] : latestLoadedTurn
+      if (tailCenter !== null && tailCenter !== undefined && turnWindow.center !== tailCenter) {
+        setTurnWindow({ ready: true, center: tailCenter })
+      }
+      return
+    }
     const active = scroll.activeTurn
     if (active === null) return
     let target = active
@@ -327,8 +336,8 @@ export function ChatView({
     scroll.rememberReadingAnchor()
     setTurnWindow({ ready: true, center: target })
   }, [
-    scroll.initialized, scroll.activeTurn, scroll.readDirection, scroll.readerSerial, scroll.rememberReadingAnchor,
-    scroll.listRef, turnWindow.ready, turnWindow.center, latestLoadedTurn, allTurns,
+    scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection, scroll.readerSerial,
+    scroll.rememberReadingAnchor, scroll.listRef, turnWindow.ready, turnWindow.center, latestLoadedTurn, loadedTurns, allTurns,
   ])
   useEffect(() => {
     if (!turnWindow.ready || loadingTurnRef.current !== null || !hasMore) return
