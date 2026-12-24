@@ -396,6 +396,19 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
+   * Local fork: legacy `session/page` alias kept for `@local/ds-harness-remote` and the
+   * mobile client, which still page history through this name. It is the same
+   * implementation as `events`; remove once those callers move to `session/events`.
+   * @param request - durable address, optional fixed cut, backward cursor, and page budget.
+   * @param signal - cancellation for persistence reads.
+   * @returns one chronological page with its inclusive cursor.
+   */
+  @Remote('page')
+  page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
+    return this.historyController.events(request, signal)
+  }
+
+  /**
    * Subscribe to Session events without reading a snapshot.
    * @param request - Session address.
    * @param signal - subscription cancellation.
