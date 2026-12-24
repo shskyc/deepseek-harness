@@ -51,6 +51,8 @@ import type {
   SessionRewindValue,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionResumeQueueRequest,
+  SessionResumeQueueValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
@@ -102,6 +104,7 @@ export class SessionCommandController {
   }>()
 
   private continuation!: ProjectionHandle<ContinuationState>
+  private readonly lifetime = new AbortController()
 
   /** Register complete-history empty-prompt eligibility. @returns when command admission is ready. */
   async initialize(): Promise<void> {
@@ -117,7 +120,9 @@ export class SessionCommandController {
     private readonly ctx: Context,
     private readonly agents: ApiSessionAgentController,
     private readonly defaultCwd: string,
-  ) {}
+  ) {
+    ctx.effect(() => () => { this.lifetime.abort() }, 'sessionController.fork')
+  }
 
   /**
    * Create one ordinary Session for a new conversation, reusing the named
@@ -138,7 +143,8 @@ export class SessionCommandController {
         })
       }
     }
-    const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd
+    let cwd = request.cwd ?? this.defaultCwd
+    if (workspace !== undefined) cwd = this.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
     let created: ApiSessionCreated
     try {
       created = await this.agents.createSession({
@@ -303,16 +309,18 @@ export class SessionCommandController {
     const childId = brandString<SessionId>(`session-${randomUUID()}`)
     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
     try {
+      const agents = this.ctx.agents
+      const agentOptions = this.agents.agentOptions()
       const child = await source.data.fork(childId, {
         at: boundary,
+        signal: this.lifetime.signal,
         meta: {
           ...chosen.meta,
           ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
         },
       })
-      await this.ctx.agents.createFromData(child, {
-        mode: 'create',
-        agentOptions: this.agents.agentOptions(),
+      await agents.createFromData(child, {
+        agentOptions,
         setup: async (agentCtx, agent) => {
           await chosen.beforePresetMount?.(agentCtx, agent)
           await composition.setup(agentCtx, agent)
@@ -357,10 +365,12 @@ export class SessionCommandController {
     let targetIndex = -1
     let targetSeq = -1
     for (let i = 0; i < nodes.length; i += 1) {
-      const event = session.eventAt(nodes[i]!)
+      const seq = nodes[i]
+      if (seq === undefined) continue
+      const event = session.eventAt(seq)
       if (event?.type === 'user/message' && String(event.data.id) === String(request.messageId)) {
         targetIndex = i
-        targetSeq = nodes[i]!
+        targetSeq = seq
         break
       }
     }
@@ -394,8 +404,14 @@ export class SessionCommandController {
       content: [{ type: 'text', text: request.text }],
       source,
     })
+    const lastNode = nodes[nodes.length - 1]
+    if (lastNode === undefined) {
+      throw new RemoteError('session/rewind-unavailable', 'target message is not on the active chain', {
+        sessionId: request.sessionId,
+      })
+    }
     const appended = session.append('user/message', replacement, {
-      surfaceOp: { op: 'replace', startSeq: SessionSeq(targetSeq), endSeq: nodes[nodes.length - 1]! },
+      surfaceOp: { op: 'replace', startSeq: SessionSeq(targetSeq), endSeq: lastNode },
       sourceEventSeqs: removedSeqs,
     })
     // Wake the driver from the current surface (which already contains the
@@ -572,16 +588,7 @@ export class SessionCommandController {
       }
       agent = found.agent
     }
-    if (hasApiSessionSubagentOwner(agent.session)) {
-      const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
-      // A stopped subagent unit fails the ownership check as its own fold did.
-      if ('error' in snapshot) throw snapshot.error
-      const identity = snapshot.values.subagent
-      if (identity?.mode !== 'continuable'
-        || !agent.session.isOwnSeq(identity.seq)) {
-        throw apiSessionSubagentOwnershipError(request.sessionId)
-      }
-    }
+    this.assertQueueMutable(agent, request.sessionId)
     const nextTurn = agent.inbox.nextTurn.find(message => message.id === request.itemId)
     const nextStep = agent.inbox.nextStep.find(message => message.id === request.itemId)
     const located = nextTurn === undefined
@@ -618,6 +625,36 @@ export class SessionCommandController {
         assertNever(request.action, 'queue action')
     }
     return { accepted: true }
+  }
+
+  /**
+   * Wake an idle Agent to consume its already-pending inbox in original order,
+   * restoring an ordinary cold Agent when needed.
+   * @param request - Session whose pending inbox should resume.
+   * @returns acknowledgement that queue resumption was admitted.
+   */
+  async resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue> {
+    let agent = this.ctx.agents.get(request.sessionId)
+    if (agent === undefined) {
+      const found = await this.agents.resolveAgent(request.sessionId)
+      if ('error' in found) throw found.error
+      agent = found.agent
+    }
+    this.assertQueueMutable(agent, request.sessionId)
+    agent.wake()
+    return { accepted: true }
+  }
+
+  /** Enforce the queue-mutation ownership fence (ordinary sessions and live own-suffix continuable children). */
+  private assertQueueMutable(agent: Agent, sessionId: SessionId): void {
+    if (!hasApiSessionSubagentOwner(agent.session)) return
+    const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
+    // A stopped subagent unit fails the ownership check as its own fold did.
+    if ('error' in snapshot) throw snapshot.error
+    const identity = snapshot.values.subagent
+    if (identity?.mode !== 'continuable' || !agent.session.isOwnSeq(identity.seq)) {
+      throw apiSessionSubagentOwnershipError(sessionId)
+    }
   }
 
   /**
