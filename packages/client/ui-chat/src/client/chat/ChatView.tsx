@@ -294,7 +294,11 @@ export function ChatView({
       || (latestLoadedTurn !== null && visibleTurnSet.has(latestLoadedTurn)),
     transcriptView,
   })
-  const currentTurn = loadedTurns.length <= 2 ? scroll.activeTurn : (turnWindow.center ?? scroll.activeTurn)
+  const scrollElement = scroll.listRef.current?.closest('[data-conversation-scroll]') ?? scroll.listRef.current
+  const fitsViewport = scrollElement !== null && scrollElement.scrollHeight <= scrollElement.clientHeight + 0.5
+  const currentTurn = scroll.followingTail
+    ? (loadedTurns.length > 2 ? (latestLoadedTurn ?? scroll.activeTurn) : scroll.activeTurn)
+    : (fitsViewport ? (turnWindow.center ?? scroll.activeTurn) : (scroll.activeTurn ?? turnWindow.center))
   const loadingTurnRef = useRef<number | null>(null)
   const requestedTurnRef = useRef<string | null>(null)
   const pendingNavigateRef = useRef<number | null>(null)
@@ -308,12 +312,8 @@ export function ChatView({
     }
     if (pendingNavigateRef.current !== null) return
     if (scroll.followingTail) {
-      // Keep the latest Turn mounted and the current Turn centered at the tail:
-      // for an odd limit this picks [L-(limit-1) .. L] with the middle Turn current.
-      const half = (visibleTurnLimit - 1) / 2
-      const tailCenter = loadedTurns.length > 2
-        ? loadedTurns[Math.max(0, loadedTurns.length - 1 - half)] ?? latestLoadedTurn
-        : latestLoadedTurn
+      // At the tail the last Turn is current; the window holds its previous limit-1 Turns.
+      const tailCenter = latestLoadedTurn
       if (tailCenter !== null && tailCenter !== undefined && turnWindow.center !== tailCenter) {
         setTurnWindow({ ready: true, center: tailCenter })
       }
@@ -379,7 +379,7 @@ export function ChatView({
     })
   }, [
     turnWindow.ready, currentTurn, scroll.readDirection, scroll.atTop, scroll.atBottom,
-    effectiveCenter, loadedTurns, allRailItems, loadThrough, hasMore, loadingTurn,
+    effectiveCenter, loadedTurns, allTurns, allRailItems, loadThrough, hasMore, loadingTurn,
     scroll.requestOlderWindow, scroll.listRef, visibleTurnLimit,
   ])
   useLayoutEffect(() => {
@@ -431,6 +431,7 @@ export function ChatView({
         <TurnNavigator
           items={railItems}
           activeTurn={currentTurn}
+          windowTurns={visibleTurnSet}
           busyTurn={scroll.busyTurn ?? loadingTurn}
           onNavigate={navigateRailItem}
           onHiddenBlur={focusTranscript}

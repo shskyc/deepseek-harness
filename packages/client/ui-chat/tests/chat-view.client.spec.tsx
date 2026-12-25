@@ -39,7 +39,7 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { createChatStore } from '../src/client/stores.ts'
-import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
+import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies, type VisibleTurnLimit } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { ChatView } from '../src/client/chat/ChatView.tsx'
 import { ChatFlow } from '../src/client/chat/ChatFlow.tsx'
@@ -5407,5 +5407,35 @@ describe('ChatView sliding turn window', () => {
     fireEvent.click(view.getByRole('button', { name: '跳转到第 4 轮' }))
     await waitFor(() => { expect(view.getByRole('button', { name: '跳转到第 4 轮' }).getAttribute('aria-current')).toBe('true') })
     expect(view.getByText('prompt 4')).toBeTruthy()
+  })
+
+  it('marks every Turn in a five-Turn tail window as loaded even if one Turn is absent from the snapshot', async () => {
+    const loaded = [1, 2, 3, 4, 5, 6, 8].flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes: loaded })
+    h.setOutline(Array.from({ length: 8 }, (_, index) => ({
+      turn: index + 1,
+      seq: (index + 1) * 10 - 2,
+      prompt: `prompt ${String(index + 1)}`,
+      response: '',
+    })))
+    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(
+      createSnapshotStore<TranscriptViewMode>('standard'),
+      createSnapshotStore<CollapseTiming>('completion'),
+      createSnapshotStore<FoldedReplies>('all'),
+      createSnapshotStore<VisibleTurnLimit>(5),
+    ))
+    const view = render(<h.ChatView {...h.props} usePresentation={usePresentation} />)
+    await waitFor(() => { expect(view.getByRole('button', { name: '跳转到第 8 轮' }).getAttribute('aria-current')).toBe('true') })
+    // Orbit/extra outline turn 7 has no loaded navigation item, but belongs to the window [4..8].
+    const outside = view.getByRole('button', { name: '加载并跳转到第 1 轮' })
+    const fourth = view.getByRole('button', { name: '跳转到第 4 轮' })
+    const seventh = view.getByRole('button', { name: '加载并跳转到第 7 轮' })
+    const current = view.getByRole('button', { name: '跳转到第 8 轮' })
+    expect(fourth.className).not.toBe(outside.className)
+    expect(seventh.className).toBe(fourth.className)
+    expect(current.getAttribute('aria-current')).toBe('true')
   })
 })

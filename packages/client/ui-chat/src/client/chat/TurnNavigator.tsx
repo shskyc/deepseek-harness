@@ -13,6 +13,8 @@ interface TurnNavigatorProps {
   readonly activeTurn: number | null
   /** Turn whose jump is still paging history in; its mark pulses. */
   readonly busyTurn: number | null
+  /** Turns in the mounted window render as loaded marks even if the snapshot has no item for them. */
+  readonly windowTurns?: ReadonlySet<number> | null
   readonly onNavigate: (item: TurnRailItem) => void
   readonly onHiddenBlur?: () => void
   readonly t: ChatViewSlotProps['t']
@@ -43,6 +45,7 @@ interface TurnMarkProps extends Pick<TurnNavigatorProps, 'onNavigate' | 't'> {
   readonly item: TurnRailItem
   readonly index: number
   readonly active: boolean
+  readonly inWindow: boolean
   readonly busy: boolean
   readonly previewId: string | undefined
   readonly registerElement: (element: HTMLButtonElement | null) => void
@@ -51,10 +54,10 @@ interface TurnMarkProps extends Pick<TurnNavigatorProps, 'onNavigate' | 't'> {
 }
 
 const TurnMark = memo(function TurnMark({
-  item, index, active, busy, previewId, registerElement, onNavigate, onPreview, onFocusChange, t,
+  item, index, active, inWindow, busy, previewId, registerElement, onNavigate, onPreview, onFocusChange, t,
 }: TurnMarkProps) {
   const classes = [css.mark]
-  if (item.anchor.kind === 'unloaded') classes.push(css.markUnloaded)
+  if (!inWindow && item.anchor.kind === 'unloaded') classes.push(css.markUnloaded)
   if (active) classes.push(css.markActive)
   else if (previewId !== undefined) classes.push(css.markPreview)
   if (busy) classes.push(css.markBusy)
@@ -80,7 +83,7 @@ const TurnMark = memo(function TurnMark({
 })
 
 function TurnNavigatorRail(
-  { items, activeTurn, busyTurn, onNavigate, onHiddenBlur, t }: TurnNavigatorProps,
+  { items, activeTurn, busyTurn, windowTurns = null, onNavigate, onHiddenBlur, t }: TurnNavigatorProps,
   ref: ForwardedRef<TurnNavigatorHandle>,
 ) {
   const [previewTurn, setPreviewTurn] = useState<number | null>(null)
@@ -257,6 +260,7 @@ function TurnNavigatorRail(
                   item={item}
                   index={index}
                   active={item.turn === activeTurn}
+                  inWindow={windowTurns === null ? item.anchor.kind === 'loaded' : windowTurns.has(item.turn)}
                   busy={item.turn === busyTurn}
                   previewId={item.turn === previewTurn ? previewId : undefined}
                   registerElement={virtualizer.measureElement}
