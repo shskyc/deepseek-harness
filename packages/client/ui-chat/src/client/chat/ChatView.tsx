@@ -315,27 +315,54 @@ export function ChatView({
       }
       return
     }
+    const realActive = scroll.activeTurn
+    const active = realActive ?? effectiveCenter
     const direction = scroll.readDirection ?? null
-    if (direction === null || effectiveCenter === null) return
+    if (active === null || direction === null) return
     const list = scroll.listRef.current
     const scroller = list?.closest('[data-conversation-scroll]') ?? list ?? null
-    if (scroller === null) return
-    const atTop = scroller.scrollTop <= 0.5
-    const atBottom = scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 0.5
-    if (direction === 'previous' && !atTop) return
-    if (direction === 'next' && !atBottom) return
-    const around = windowTurnsAround(allTurns, effectiveCenter, visibleTurnLimit)
-    const target = direction === 'previous' ? around[0] : around.at(-1)
-    if (target === undefined || target === turnWindow.center) return
-    const serial = scroll.readerSerial ?? 0
-    if (lastWindowShiftRef.current === serial) return
-    lastWindowShiftRef.current = serial
+    const atTop = scroller !== null && scroller.scrollTop <= 0.5
+    const atBottom = scroller !== null && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 0.5
+    // At the physical edges, slide the window so scrolling can continue. Loading older
+    // outlined Turns stays owned by the loading effect; downward edge navigation advances
+    // the current Turn once the wider window renders it.
+    if (direction === 'previous' && atTop) {
+      const around = windowTurnsAround(allTurns, effectiveCenter, visibleTurnLimit)
+      const target = around[0]
+      if (target !== undefined && target !== turnWindow.center) {
+        const serial = scroll.readerSerial ?? 0
+        if (lastWindowShiftRef.current === serial) return
+        lastWindowShiftRef.current = serial
+        scroll.rememberReadingAnchor()
+        setTurnWindow({ ready: true, center: target })
+      }
+      return
+    }
+    if (direction === 'next' && atBottom) {
+      const index = allTurns.indexOf(active)
+      const edgeTarget = allTurns[index + 1]
+      if (edgeTarget !== undefined && edgeTarget !== turnWindow.center) {
+        const serial = scroll.readerSerial ?? 0
+        if (lastWindowShiftRef.current === serial) return
+        lastWindowShiftRef.current = serial
+        pendingNavigateRef.current = edgeTarget
+        setTurnWindow({ ready: true, center: edgeTarget })
+        return
+      }
+    }
+    if (realActive === null || turnWindow.center === realActive) return
+    const targetActive = realActive
+    const fitsViewport = scroller !== null && scroller.scrollHeight <= scroller.clientHeight + 0.5
+    if (fitsViewport) {
+      const serial = scroll.readerSerial ?? 0
+      if (lastWindowShiftRef.current === serial) return
+      lastWindowShiftRef.current = serial
+    }
     scroll.rememberReadingAnchor()
-    setTurnWindow({ ready: true, center: target })
+    setTurnWindow({ ready: true, center: targetActive })
   }, [
-    scroll.initialized, scroll.followingTail, scroll.readDirection, scroll.readerSerial,
-    scroll.rememberReadingAnchor, scroll.listRef, turnWindow.ready, turnWindow.center,
-    effectiveCenter, latestLoadedTurn, allTurns, visibleTurnLimit,
+    scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection, scroll.readerSerial,
+    scroll.rememberReadingAnchor, scroll.listRef, turnWindow.ready, turnWindow.center, latestLoadedTurn, allTurns,
   ])
   useEffect(() => {
     if (!turnWindow.ready || loadingTurnRef.current !== null || !hasMore) return

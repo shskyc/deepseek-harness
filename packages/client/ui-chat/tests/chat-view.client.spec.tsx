@@ -5469,4 +5469,28 @@ describe('ChatView sliding turn window', () => {
     fireEvent(scroller, new Event('scrollend'))
     await waitFor(() => { expect(view.getByText('prompt 13')).toBeTruthy() })
   })
+
+  it('keeps two loaded Turns on each side of the current Turn in a five-Turn window', async () => {
+    const loaded = Array.from({ length: 11 }, (_, index) => index + 1).flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes: loaded })
+    h.setOutline(Array.from({ length: 11 }, (_, index) => ({
+      turn: index + 1, seq: (index + 1) * 10 - 2, prompt: `prompt ${String(index + 1)}`, response: '',
+    })))
+    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(
+      createSnapshotStore<TranscriptViewMode>('standard'),
+      createSnapshotStore<CollapseTiming>('completion'),
+      createSnapshotStore<FoldedReplies>('all'),
+      createSnapshotStore<VisibleTurnLimit>(5),
+    ))
+    const view = render(<h.ChatView {...h.props} usePresentation={usePresentation} />)
+    const target = await view.findByRole('button', { name: '跳转到第 8 轮' })
+    fireEvent.click(target)
+    await waitFor(() => { expect(target.getAttribute('aria-current')).toBe('true') })
+    const cls = (n: number, prefix = '跳转到') => view.getByRole('button', { name: `${prefix}第 ${n} 轮` }).className
+    for (const n of [6, 7, 8, 9, 10]) expect(cls(n).includes('Unloaded')).toBe(false)
+    for (const n of [5, 11]) expect(cls(n, '加载并跳转到').includes('Unloaded')).toBe(true)
+  })
 })
