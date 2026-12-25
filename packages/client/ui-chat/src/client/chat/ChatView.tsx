@@ -318,7 +318,7 @@ export function ChatView({
     const realActive = scroll.activeTurn
     const active = realActive ?? effectiveCenter
     const direction = scroll.readDirection ?? null
-    if (active === null || direction === null) return
+    if (active === null) return
     const list = scroll.listRef.current
     const scroller = list?.closest('[data-conversation-scroll]') ?? list ?? null
     const atTop = scroller !== null && scroller.scrollTop <= 0.5
@@ -326,7 +326,7 @@ export function ChatView({
     // At the physical edges, slide the window so scrolling can continue. Loading older
     // outlined Turns stays owned by the loading effect; downward edge navigation advances
     // the current Turn once the wider window renders it.
-    if (direction === 'previous' && atTop) {
+    if (direction !== null && direction === 'previous' && atTop) {
       const around = windowTurnsAround(allTurns, effectiveCenter, visibleTurnLimit)
       const target = around[0]
       if (target !== undefined && target !== turnWindow.center) {
@@ -338,7 +338,7 @@ export function ChatView({
       }
       return
     }
-    if (direction === 'next' && atBottom) {
+    if (direction !== null && direction === 'next' && atBottom) {
       const index = allTurns.indexOf(active)
       const edgeTarget = allTurns[index + 1]
       if (edgeTarget !== undefined && edgeTarget !== turnWindow.center) {

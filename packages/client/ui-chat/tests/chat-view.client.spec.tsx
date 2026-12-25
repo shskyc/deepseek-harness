@@ -5493,4 +5493,43 @@ describe('ChatView sliding turn window', () => {
     for (const n of [6, 7, 8, 9, 10]) expect(cls(n).includes('Unloaded')).toBe(false)
     for (const n of [5, 11]) expect(cls(n, '加载并跳转到').includes('Unloaded')).toBe(true)
   })
+
+  it('centers the window on the visible current Turn after navigation settles with no read direction', async () => {
+    const loaded = Array.from({ length: 11 }, (_, index) => index + 1).flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes: loaded })
+    h.setOutline(Array.from({ length: 11 }, (_, index) => ({
+      turn: index + 1, seq: (index + 1) * 10 - 2, prompt: `prompt ${String(index + 1)}`, response: '',
+    })))
+    const usePresentation = bindSnapshotSelector(derivePresentationPolicy(
+      createSnapshotStore<TranscriptViewMode>('standard'),
+      createSnapshotStore<CollapseTiming>('completion'),
+      createSnapshotStore<FoldedReplies>('all'),
+      createSnapshotStore<VisibleTurnLimit>(5),
+    ))
+    const view = render(<h.ChatView {...h.props} usePresentation={usePresentation} />)
+    await view.findByRole('button', { name: '跳转到第 11 轮' })
+    const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+    installScrollMetrics(scroller, 4_000, 400)
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 400)
+    const setRects = () => {
+      for (const row of view.container.querySelectorAll<HTMLElement>('[data-chat-turn]')) {
+        const turn = Number(row.getAttribute('data-chat-turn'))
+        const base = (turn - 1) * 300
+        row.getBoundingClientRect = () => new DOMRect(0, base - scroller.scrollTop, 500, 300)
+      }
+    }
+    setRects()
+    scroller.scrollTop = 7 * 300 + 20
+    fireEvent.scroll(scroller)
+    await waitFor(() => {
+      expect(view.getByRole('button', { name: '跳转到第 8 轮' }).getAttribute('aria-current')).toBe('true')
+      for (const n of [6, 7, 9, 10]) {
+        expect(view.getByRole('button', { name: `跳转到第 ${n} 轮` }).className.includes('Unloaded')).toBe(false)
+      }
+    })
+    expect(view.getByRole('button', { name: '加载并跳转到第 5 轮' }).className.includes('Unloaded')).toBe(true)
+  })
 })
