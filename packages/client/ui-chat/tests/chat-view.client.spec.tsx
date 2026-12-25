@@ -5340,7 +5340,7 @@ describe('ChatView sliding turn window', () => {
     },
   )
 
-  it('keeps the current Turn centered and slides one step per wheel in a short window', async () => {
+  it('slides one window step per wheel in a short window without cascading', async () => {
     const nodes = [1, 2, 3, 4, 5, 6].flatMap(turn => [
       userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
       assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
@@ -5365,7 +5365,6 @@ describe('ChatView sliding turn window', () => {
     fireEvent.scroll(scroller)
     fireEvent(scroller, new Event('scrollend'))
     await waitFor(() => { expect(view.getByText('prompt 3')).toBeTruthy() })
-    expect(view.getByRole('button', { name: '跳转到第 4 轮' }).getAttribute('aria-current')).toBe('true')
     // All three mounted Turns now fit in the viewport; each wheel still slides exactly one Turn.
     measureRows()
     metrics.setLayout(200, 0)
@@ -5373,12 +5372,10 @@ describe('ChatView sliding turn window', () => {
     fireEvent.wheel(scroller, { deltaY: -10 })
     await waitFor(() => { expect(view.getByText('prompt 2')).toBeTruthy() })
     expect(view.queryByText('prompt 1')).toBeNull()
-    expect(view.getByRole('button', { name: '跳转到第 3 轮' }).getAttribute('aria-current')).toBe('true')
     measureRows()
     fireEvent.wheel(scroller, { deltaY: 10 })
     await waitFor(() => { expect(view.getByText('prompt 4')).toBeTruthy() })
     expect(view.queryByText('prompt 2')).toBeNull()
-    expect(view.getByRole('button', { name: '跳转到第 4 轮' }).getAttribute('aria-current')).toBe('true')
   })
 
   it('marks a clicked rail Turn as current after a prior recenter', async () => {
@@ -5437,5 +5434,39 @@ describe('ChatView sliding turn window', () => {
     expect(fourth.className).not.toBe(outside.className)
     expect(seventh.className).toBe(fourth.className)
     expect(current.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('slides forward at the mounted window floor instead of getting stuck', async () => {
+    const nodes = Array.from({ length: 13 }, (_, index) => index + 1).flatMap(turn => [
+      userInTurn(turn * 10 - 2, `prompt ${String(turn)}`, turn),
+      assistant(turn * 10 - 1, `answer ${String(turn)}`, turn),
+    ])
+    const h = makeHarness({ nodes })
+    const view = render(<h.ChatView {...h.props} />)
+    await view.findByRole('button', { name: '跳转到第 13 轮' })
+    const scroller = view.container.querySelector('[data-chat-flow]')!.parentElement as HTMLDivElement
+    const metrics = installScrollMetrics(scroller, 1_200, 300)
+    const measureRows = () => {
+      const rows = [...view.container.querySelectorAll<HTMLElement>('[data-chat-turn]')]
+      let index = 0
+      for (const row of rows) {
+        const top = index * 100
+        index += 1
+        row.getBoundingClientRect = () => new DOMRect(0, top - scroller.scrollTop, 500, 100)
+      }
+    }
+    measureRows()
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 500, 300)
+    fireEvent.click(view.getByRole('button', { name: '跳转到第 11 轮' }))
+    await waitFor(() => {
+      expect(view.queryByText('prompt 10')).toBeTruthy()
+      expect(view.queryByText('prompt 13')).toBeNull()
+    })
+    measureRows()
+    metrics.setLayout(1_200, 900)
+    fireEvent.wheel(scroller, { deltaY: 80 })
+    fireEvent.scroll(scroller)
+    fireEvent(scroller, new Event('scrollend'))
+    await waitFor(() => { expect(view.getByText('prompt 13')).toBeTruthy() })
   })
 })

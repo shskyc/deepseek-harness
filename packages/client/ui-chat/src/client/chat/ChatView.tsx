@@ -294,11 +294,9 @@ export function ChatView({
       || (latestLoadedTurn !== null && visibleTurnSet.has(latestLoadedTurn)),
     transcriptView,
   })
-  const scrollElement = scroll.listRef.current?.closest('[data-conversation-scroll]') ?? scroll.listRef.current
-  const fitsViewport = scrollElement !== null && scrollElement.scrollHeight <= scrollElement.clientHeight + 0.5
   const currentTurn = scroll.followingTail
     ? (loadedTurns.length > 2 ? (latestLoadedTurn ?? scroll.activeTurn) : scroll.activeTurn)
-    : (fitsViewport ? (turnWindow.center ?? scroll.activeTurn) : (scroll.activeTurn ?? turnWindow.center))
+    : (scroll.activeTurn ?? turnWindow.center)
   const loadingTurnRef = useRef<number | null>(null)
   const requestedTurnRef = useRef<string | null>(null)
   const pendingNavigateRef = useRef<number | null>(null)
@@ -312,34 +310,32 @@ export function ChatView({
     }
     if (pendingNavigateRef.current !== null) return
     if (scroll.followingTail) {
-      // At the tail the last Turn is current; the window holds its previous limit-1 Turns.
-      const tailCenter = latestLoadedTurn
-      if (tailCenter !== null && tailCenter !== undefined && turnWindow.center !== tailCenter) {
-        setTurnWindow({ ready: true, center: tailCenter })
+      if (latestLoadedTurn !== null && turnWindow.center !== latestLoadedTurn) {
+        setTurnWindow({ ready: true, center: latestLoadedTurn })
       }
       return
     }
-    const active = scroll.activeTurn
-    if (active === null) return
-    let target = active
+    const direction = scroll.readDirection ?? null
+    if (direction === null || effectiveCenter === null) return
     const list = scroll.listRef.current
     const scroller = list?.closest('[data-conversation-scroll]') ?? list ?? null
-    const fitsViewport = scroller !== null && scroller.scrollHeight <= scroller.clientHeight + 0.5
-    if (fitsViewport && scroll.readDirection === 'next' && turnWindow.center !== null) {
-      const index = allTurns.indexOf(turnWindow.center)
-      const next = index >= 0 ? allTurns[index + 1] : undefined
-      if (next !== undefined) target = next
-    }
-    if (turnWindow.center === target) return
+    if (scroller === null) return
+    const atTop = scroller.scrollTop <= 0.5
+    const atBottom = scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 0.5
+    if (direction === 'previous' && !atTop) return
+    if (direction === 'next' && !atBottom) return
+    const around = windowTurnsAround(allTurns, effectiveCenter, visibleTurnLimit)
+    const target = direction === 'previous' ? around[0] : around.at(-1)
+    if (target === undefined || target === turnWindow.center) return
     const serial = scroll.readerSerial ?? 0
     if (lastWindowShiftRef.current === serial) return
     lastWindowShiftRef.current = serial
-    // Keep the current Turn centered so the mounted window always has its neighbours.
     scroll.rememberReadingAnchor()
     setTurnWindow({ ready: true, center: target })
   }, [
-    scroll.initialized, scroll.followingTail, scroll.activeTurn, scroll.readDirection, scroll.readerSerial,
-    scroll.rememberReadingAnchor, scroll.listRef, turnWindow.ready, turnWindow.center, latestLoadedTurn, loadedTurns, allTurns,
+    scroll.initialized, scroll.followingTail, scroll.readDirection, scroll.readerSerial,
+    scroll.rememberReadingAnchor, scroll.listRef, turnWindow.ready, turnWindow.center,
+    effectiveCenter, latestLoadedTurn, allTurns, visibleTurnLimit,
   ])
   useEffect(() => {
     if (!turnWindow.ready || loadingTurnRef.current !== null || !hasMore) return
