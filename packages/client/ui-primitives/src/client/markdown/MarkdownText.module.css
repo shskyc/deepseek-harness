@@ -468,7 +468,15 @@
 }
 
 /* Keep KaTeX's inline baseline and scroll the containing block only when needed. */
-.markdown[data-md-media].compact :is(p, h1, h2, h3, h4, h5, h6, ul, ol):has(:global(.katex)) {
+.markdown[data-md-media].compact p:has(:global(.katex)),
+.markdown[data-md-media].compact h1:has(:global(.katex)),
+.markdown[data-md-media].compact h2:has(:global(.katex)),
+.markdown[data-md-media].compact h3:has(:global(.katex)),
+.markdown[data-md-media].compact h4:has(:global(.katex)),
+.markdown[data-md-media].compact h5:has(:global(.katex)),
+.markdown[data-md-media].compact h6:has(:global(.katex)),
+.markdown[data-md-media].compact ul:has(:global(.katex)),
+.markdown[data-md-media].compact ol:has(:global(.katex)) {
   overflow-x: auto;
   overflow-y: hidden;
   /* KaTeX descenders can paint one pixel below a fractional line-box edge. */

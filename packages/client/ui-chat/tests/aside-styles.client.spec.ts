@@ -36,8 +36,9 @@ describe('Chat aside layer', () => {
 
   it('follows the Session panel entrance and exit itself, so the layer\'s end edge stays put while the inset changes', () => {
     // At rest the layer declares no transition; only the moving mark on the probe inside it turns one on.
+    // Local-build: the mark reaches the layer as the html class AppFrame mirrors from the probe, not `:has()`.
     expect(declarationsOf('.asideSlot').some(declaration => declaration.startsWith('transition:'))).toBe(false)
-    expect(declarationsOf('.asideSlot:has([data-session-panel-moving])'))
+    expect(declarationsOf(':global(html.dsh-session-panel-moving) .asideSlot'))
       .toEqual(['transition: margin-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1)'])
   })
 
