@@ -33,7 +33,7 @@
       <p>
         #text "item with nested blocks"
       <div class="_block_3f7d3d md-code-block">
-        <div class="_bannerWrap_3f7d3d">
+        <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
           <div class="_banner_3f7d3d" data-code-block-banner="true">
             <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
             <div class="_action_3f7d3d">

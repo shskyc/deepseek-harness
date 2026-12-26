@@ -1,4 +1,4 @@
-<div class="_markdown_a633fb">
+<div class="_markdown_a633fb" data-md-media="">
   <p>
     <img alt="https image" class="_image_a633fb" decoding="async" loading="lazy" referrerpolicy="no-referrer" src="https://example.com/secure.png">
   <p>

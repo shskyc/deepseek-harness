@@ -1,6 +1,6 @@
 <div class="_markdown_a633fb">
   <div class="_block_3f7d3d md-code-block">
-    <div class="_bannerWrap_3f7d3d">
+    <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
       <div class="_banner_3f7d3d" data-code-block-banner="true">
         <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
           #text "ts"
@@ -25,7 +25,7 @@
               <span style="color:var(--shiki-token-constant)">
                 #text " 42"
   <div class="_block_3f7d3d md-code-block">
-    <div class="_bannerWrap_3f7d3d">
+    <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
       <div class="_banner_3f7d3d" data-code-block-banner="true">
         <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
         <div class="_action_3f7d3d">
@@ -36,7 +36,7 @@
         <code>
           #text "no language"
   <div class="_block_3f7d3d md-code-block">
-    <div class="_bannerWrap_3f7d3d">
+    <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
       <div class="_banner_3f7d3d" data-code-block-banner="true">
         <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
           #text "unknown-lang"
@@ -48,7 +48,7 @@
         <code>
           #text "plain fallback"
   <div class="_block_3f7d3d md-code-block">
-    <div class="_bannerWrap_3f7d3d">
+    <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
       <div class="_banner_3f7d3d" data-code-block-banner="true">
         <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
           #text "ts"
@@ -71,7 +71,7 @@
   <pre>
     <code>
   <div class="_block_3f7d3d md-code-block">
-    <div class="_bannerWrap_3f7d3d">
+    <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
       <div class="_banner_3f7d3d" data-code-block-banner="true">
         <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
         <div class="_action_3f7d3d">

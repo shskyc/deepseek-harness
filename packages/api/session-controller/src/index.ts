@@ -49,7 +49,9 @@ import type {
   SessionRenameValue,
   SessionResumeQueueRequest,
   SessionResumeQueueValue,
+  SessionSearchFrame,
   SessionSearchRequest,
+  SessionSearchStreamRequest,
   SessionSearchValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
@@ -78,10 +80,15 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /** Maximum hits requested per expanded continuation window in `session/searchStream`. Defaults to 100. */
+  readonly searchExpandedLimit?: number
 }
 
 /** Deployment policy after schema defaults have been applied. */
-type ResolvedConfig = Config & { readonly listWorkSliceMs: number }
+type ResolvedConfig = Config & {
+  readonly listWorkSliceMs: number
+  readonly searchExpandedLimit: number
+}
 
 /** Host service backing the generated `ctx.remote.session` namespace. */
 export class SessionController extends TypertRemoteService {
@@ -103,6 +110,7 @@ export class SessionController extends TypertRemoteService {
   static Config: z<Config, ResolvedConfig> = z.object({
     nativeOpen: z.never().description('Moved to the workspace-files plugin configuration.'),
     listWorkSliceMs: z.natural().min(1).default(16),
+    searchExpandedLimit: z.natural().min(1).max(1_000).default(100),
   })
 
   private historyController!: HistoryController
@@ -114,6 +122,7 @@ export class SessionController extends TypertRemoteService {
   private controlState!: SessionControlController
   private listState!: ApiSessionList
   private readonly listWorkSliceMs: number
+  private readonly searchExpandedLimit: number
   private readonly promotions = new Set<Promise<void>>()
 
   /**
@@ -122,7 +131,9 @@ export class SessionController extends TypertRemoteService {
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'sessionController', { namespace: 'session' })
-    this.listWorkSliceMs = SessionController.Config(config).listWorkSliceMs
+    const resolved = SessionController.Config(config)
+    this.listWorkSliceMs = resolved.listWorkSliceMs
+    this.searchExpandedLimit = resolved.searchExpandedLimit
   }
 
   protected async [Service.init](): Promise<void> {
@@ -147,7 +158,7 @@ export class SessionController extends TypertRemoteService {
     this.historyController = new HistoryController(ctx)
     this.stateController = new StateController(ctx, this.historyController)
     this.webController = new WebController(ctx, this.historyController, (observation) => { this.promote(observation) })
-    this.listState = new ApiSessionList(ctx, this.listWorkSliceMs)
+    this.listState = new ApiSessionList(ctx, this.listWorkSliceMs, this.searchExpandedLimit)
     await this.commands.initialize()
     ctx.fiber.assertActive()
     await this.listState.initialize()
@@ -223,17 +234,35 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
-   * Search visible Session content without resuming an Agent. A non-owner
-   * receives only the hits whose Session `allows()` admits; `hasMore`
-   * describes the bounded result before that filtering.
-   * @param request - literal message-content query.
-   * @param signal - cancellation for list and search reads.
-   * @returns authorized bounded Session search results.
+   * Legacy unary search kept for clients on `session/search`; delegates to `session/searchStream`.
+   * @param request - search text.
+   * @param signal - cancellation for persistence and index reads.
+   * @returns authorized bounded search results.
    */
   @Remote('search')
   async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue> {
     const result = await this.listState.search(request.query, signal)
     return { ...result, items: result.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
+  }
+
+  /**
+   * Stream ranked Session search hits as the index finds them, without resuming an Agent. A
+   * non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the
+   * bounded result before that filtering.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param signal - cancellation owned by the Remote stream carrier.
+   * @returns authorized `matches` batches followed by one `done` frame.
+   */
+  @Remote({ mode: 'stream' })
+  async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    for await (const frame of this.listState.searchStream(request, signal)) {
+      if (frame.type === 'done') {
+        yield frame
+        continue
+      }
+      const items = frame.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId }))
+      if (items.length > 0) yield { type: 'matches', items }
+    }
   }
 
   /**

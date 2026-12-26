@@ -9,7 +9,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import { ChangeFeed } from './change-feed.ts'
-import { createFileResourceProvider } from './provider.ts'
+import { createFileResourceProvider, resolveLegacyRelativeLocation } from './provider.ts'
 
 export type { WorkspaceFileParams } from './types.ts'
 
@@ -22,7 +22,9 @@ export const inject = ['resources', 'remote', 'remote:workspaceFiles']
  */
 export function apply(ctx: ClientContext): void {
   const changes = new ChangeFeed(ctx.remote)
-  const provider = createFileResourceProvider(ctx.remote, changes)
+  const provider = createFileResourceProvider(ctx.remote, changes, (sessionId, location) => (
+    resolveLegacyRelativeLocation(ctx.get('sessions'), sessionId, location)
+  ))
   ctx.effect(() => {
     const release = ctx.resources.register(provider)
     // Teardown waits for every session stream still closing, so the plugin

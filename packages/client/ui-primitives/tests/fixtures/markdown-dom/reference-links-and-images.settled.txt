@@ -1,4 +1,4 @@
-<div class="_markdown_a633fb">
+<div class="_markdown_a633fb" data-md-media="">
   <p>
     #text "A "
     <a href="https://example.com/ref" rel="noopener noreferrer" target="_blank">

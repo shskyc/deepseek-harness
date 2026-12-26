@@ -6,7 +6,7 @@ import { absoluteFileAddress, sessionFileAddress } from '@deepseek-ai/dsh-util-w
 import type { WorkspaceFileStat } from '../src/types.ts'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { ChangeFeed } from '../src/client/change-feed.ts'
-import { createFileResourceProvider } from '../src/client/provider.ts'
+import { createFileResourceProvider, resolveLegacyRelativeLocation } from '../src/client/provider.ts'
 import { FakeRemote } from './fake-remote.client.ts'
 
 const S1 = 's1' as SessionId
@@ -140,6 +140,31 @@ describe('file provider — the address', () => {
     expect(remote.opened.map(watch => [watch.sessionId, watch.path])).toEqual([[S1, 'a.txt'], [S2, 'a.txt']])
     expect(remote.stats.map(pending => [pending.sessionId, pending.path])).toEqual([[S1, 'a.txt'], [S2, 'a.txt']])
   })
+
+  it('forwards hostId from the address and isolates streams for local vs remote hosts under the same Session', async () => {
+    const { remote, open } = harness()
+    const local = open(sessionFileAddress(S1, '/srv/README.md'))
+    const first = local.it.next()
+    await remote.ready(0)
+    const localStat = await remote.waitForStat(0)
+    expect(localStat.sessionId).toBe(S1)
+    expect(localStat.location).toEqual({ path: '/srv/README.md' })
+    localStat.resolve({ ok: true, value: { absolutePath: '/srv/README.md', version: 'local-v0' } })
+    await expect(first).resolves.toEqual({ done: false, value: { ok: true, value: { absolutePath: '/srv/README.md', version: 'local-v0' } } })
+
+    const remoteFile = open(sessionFileAddress(S1, '/srv/README.md', 'dev-01'))
+    const second = remoteFile.it.next()
+    await remote.ready(1)
+    const remoteStat = await remote.waitForStat(1)
+    expect(remoteStat.sessionId).toBe(S1)
+    expect(remoteStat.location).toEqual({ hostId: 'dev-01', path: '/srv/README.md' })
+    remoteStat.resolve({ ok: true, value: { absolutePath: '/srv/README.md', version: 'remote-v0' } })
+    await expect(second).resolves.toEqual({ done: false, value: { ok: true, value: { absolutePath: '/srv/README.md', version: 'remote-v0' } } })
+    expect(remote.opened.map(watch => [watch.sessionId, watch.location])).toEqual([
+      [S1, { path: '/srv/README.md' }],
+      [S1, { hostId: 'dev-01', path: '/srv/README.md' }],
+    ])
+  })
 })
 
 describe('file provider — the opening stat', () => {
@@ -157,7 +182,7 @@ describe('file provider — the opening stat', () => {
 
   it('does not stat or emit metadata when a ready observer cancels before the provider resumes', async () => {
     const { remote, changes, it, controller } = opened()
-    const observer = changes.follow(S1, REL_PATH, controller.signal)
+    const observer = changes.follow(S1, { path: REL_PATH }, controller.signal)
     // Register this readiness reaction before the provider awaits the shared acknowledgement.
     const cancelled = observer.ready.then((acknowledged) => {
       if (acknowledged) controller.abort()
@@ -433,5 +458,52 @@ describe('file provider — the end', () => {
     await expect(it.next()).resolves.toEqual({ done: true, value: undefined })
     await changes.settle()
     expect(remote.disposed).toEqual(['workspace file changes of s1'])
+  })
+})
+
+describe('legacy relative address compatibility', () => {
+  const fakeSessions = {
+    binding: (id: string) => id === 's1'
+      ? {
+        session: {
+          workingDirectory: () => '/fallback-cwd',
+          projections: { faceOf: () => ({ getSnapshot: () => ({ id: 'local', cwd: '/host-cwd' }) }) },
+        },
+      }
+      : undefined,
+    list: { getSnapshot: () => ({ byId: { s2: { cwd: '/listed-cwd' } } }) },
+  }
+
+  it('resolves local relative paths by execution host, open session, then listed directory', () => {
+    expect(resolveLegacyRelativeLocation(fakeSessions, S1, { path: REL_PATH })).toEqual({ path: `/host-cwd/${REL_PATH}` })
+    expect(resolveLegacyRelativeLocation(fakeSessions, S2, { path: REL_PATH })).toEqual({ path: `/listed-cwd/${REL_PATH}` })
+    expect(resolveLegacyRelativeLocation(fakeSessions, S2, { hostId: 'dev-01', path: REL_PATH }))
+      .toEqual({ hostId: 'dev-01', path: REL_PATH })
+    expect(resolveLegacyRelativeLocation(fakeSessions, S1, { path: '/abs/x.md' })).toEqual({ path: '/abs/x.md' })
+    expect(resolveLegacyRelativeLocation(undefined, S1, { path: REL_PATH })).toEqual({ path: REL_PATH })
+  })
+
+  it('feeds the resolved absolute location to both the change watch and stat', async () => {
+    const remote = new FakeRemote()
+    remote.autoReady = false
+    const changes = new ChangeFeed(remote)
+    const provider = createFileResourceProvider(
+      remote, changes, (sid, location) => resolveLegacyRelativeLocation(fakeSessions, sid, location),
+    )
+    const controller = new AbortController()
+    const it = provider.open(ADDRESS, { signal: controller.signal })[Symbol.asyncIterator]()
+    onTestFinished(async () => {
+      controller.abort()
+      await remote.dispose()
+      await Promise.resolve(it.return?.())
+      await changes.settle()
+    })
+    const first = it.next()
+    const watch = await remote.ready(0)
+    const initial = await remote.waitForStat(0)
+    expect(watch.location).toEqual({ path: `/host-cwd/${REL_PATH}` })
+    expect(initial.location).toEqual({ path: `/host-cwd/${REL_PATH}` })
+    initial.resolve({ ok: true, value: stat('v0', 3) })
+    await expect(first).resolves.toMatchObject({ done: false, value: { ok: true } })
   })
 })

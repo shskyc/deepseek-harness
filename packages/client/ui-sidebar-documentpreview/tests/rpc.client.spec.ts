@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
-import { createReadPage, hostFileOf } from '../src/client/rpc.ts'
+import { createReadPage, hostFileOf, resolveSessionFileWithCwd, resolveSessionLocationWithCwd } from '../src/client/rpc.ts'
 import type { ReadWorkspaceFilePage, WorkspaceFilesReadRemote } from '../src/client/index.ts'
 import { ADDRESS, FILE, PATH, SESSION, page } from './fixtures.client.ts'
 
@@ -20,6 +20,11 @@ describe('hostFileOf', () => {
     expect(hostFileOf(sessionFileAddress(SESSION, path))).toEqual({ sessionId: SESSION, path })
   })
 
+  it('reads hostId out of a remote session file address', () => {
+    expect(hostFileOf(sessionFileAddress(SESSION, '/srv/app/README.md', 'dev-01')))
+      .toEqual({ sessionId: SESSION, hostId: 'dev-01', path: '/srv/app/README.md' })
+  })
+
   it('throws for an address that is not a Session file address', () => {
     for (const address of [
       'dsh-resource://file/absolute/etc/hosts', 'dsh-resource://file/absolute/C:/w/a.md',
@@ -31,11 +36,41 @@ describe('hostFileOf', () => {
 })
 
 describe('createReadPage', () => {
-  it('binds the paged read to the Remote with the offset as the only range', async () => {
+  it('binds the paged read to the Remote with SessionId, location, and offset as the only range', async () => {
     const read = vi.fn<WorkspaceFilesReadRemote['workspaceFiles']['read']>(() => Promise.resolve(page(4, ['d'], true)))
     const signal = new AbortController().signal
     const readPage: ReadWorkspaceFilePage = createReadPage({ workspaceFiles: { read } })
-    await expect(readPage(SESSION, PATH, 4, signal)).resolves.toEqual(page(4, ['d'], true))
-    expect(read).toHaveBeenCalledWith(SESSION, PATH, { offset: 4 }, signal)
+    await expect(readPage(SESSION, { path: PATH }, 4, signal)).resolves.toEqual(page(4, ['d'], true))
+    expect(read).toHaveBeenCalledWith(SESSION, { path: PATH }, { offset: 4 }, signal)
+    await expect(readPage(SESSION, { hostId: 'dev-01', path: PATH }, 4, signal)).resolves.toEqual(page(4, ['d'], true))
+    expect(read).toHaveBeenLastCalledWith(SESSION, { hostId: 'dev-01', path: PATH }, { offset: 4 }, signal)
+  })
+})
+
+describe('relative session location compatibility resolution', () => {
+  const sessions = {
+    binding: (id: string) => id === SESSION
+      ? {
+        session: {
+          workingDirectory: () => '/session/cwd',
+          projections: { faceOf: () => ({ getSnapshot: () => null }) },
+        },
+      }
+      : undefined,
+    list: { getSnapshot: () => ({ byId: {} }) },
+  }
+
+  it('resolves local relative preview locations and files to absolute paths', () => {
+    expect(resolveSessionLocationWithCwd(sessions, SESSION, { path: 'docs/a.md' })).toEqual({ path: '/session/cwd/docs/a.md' })
+    expect(resolveSessionFileWithCwd(sessions, { sessionId: SESSION, path: 'docs/a.md' }))
+      .toEqual({ sessionId: SESSION, path: '/session/cwd/docs/a.md' })
+  })
+
+  it('keeps absolute paths, host-tagged locations, and missing cwd inputs unchanged', () => {
+    expect(resolveSessionLocationWithCwd(sessions, SESSION, { path: '/already/abs.md' })).toEqual({ path: '/already/abs.md' })
+    const remoteLoc = { hostId: 'dev-01', path: 'rel.md' }
+    expect(resolveSessionLocationWithCwd(sessions, SESSION, remoteLoc)).toBe(remoteLoc)
+    expect(resolveSessionFileWithCwd(undefined, { sessionId: SESSION, path: 'rel.md' }))
+      .toEqual({ sessionId: SESSION, path: 'rel.md' })
   })
 })

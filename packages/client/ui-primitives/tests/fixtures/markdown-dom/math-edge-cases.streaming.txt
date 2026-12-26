@@ -1,4 +1,4 @@
-<div class="_markdown_a633fb">
+<div class="_markdown_a633fb" data-md-media="">
   <p>
     #text "Trusted commands stay off: $\\href{javascript:alert(1)}{unsafe}$."
   <p>
@@ -18,7 +18,7 @@
           <td>
             #text "(\\frac{1}{5})"
   <div class="_block_3f7d3d md-code-block">
-    <div class="_bannerWrap_3f7d3d">
+    <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
       <div class="_banner_3f7d3d" data-code-block-banner="true">
         <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
           #text "math"
@@ -32,7 +32,7 @@
   <p>
     #text "A fence that does not parse renders the error arm:"
   <div class="_block_3f7d3d md-code-block">
-    <div class="_bannerWrap_3f7d3d">
+    <div class="_bannerWrap_3f7d3d" data-code-block-banner-wrap="">
       <div class="_banner_3f7d3d" data-code-block-banner="true">
         <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
           #text "math"

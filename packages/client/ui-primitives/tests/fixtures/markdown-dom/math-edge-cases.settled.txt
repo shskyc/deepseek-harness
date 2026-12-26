@@ -1,4 +1,4 @@
-<div class="_markdown_a633fb">
+<div class="_markdown_a633fb" data-md-media="">
   <p>
     #text "Trusted commands stay off: "
     <span class="katex">

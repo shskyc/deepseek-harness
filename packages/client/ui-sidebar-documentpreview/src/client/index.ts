@@ -21,7 +21,9 @@ import { TextTitle } from './TextTitle.tsx'
 import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
 import { FILES_PAGE_KIND } from './directory-handoff.ts'
 import { textFace } from './face.ts'
-import { createReadPage } from './rpc.ts'
+import {
+  createReadPage, locationOf, resolveSessionFileWithCwd, resolveSessionLocationWithCwd,
+} from './rpc.ts'
 import { createTextStore } from './store.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
@@ -97,9 +99,14 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 
   const store = createTextStore()
+  const readPage = createReadPage(ctx.remote)
   const face = textFace(
-    createReadPage(ctx.remote),
-    (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, file.path, {}, signal),
+    (sessionId, location, offset, signal) =>
+      readPage(sessionId, resolveSessionLocationWithCwd(ctx.get('sessions'), sessionId, location), offset, signal),
+    (file, signal) => {
+      const resolved = resolveSessionFileWithCwd(ctx.get('sessions'), file)
+      return ctx.remote.workspaceFiles.readBytes(resolved.sessionId, locationOf(resolved), {}, signal)
+    },
     ctx.resources,
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }

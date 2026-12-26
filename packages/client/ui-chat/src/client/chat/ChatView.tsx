@@ -23,7 +23,10 @@ import { useChatScroll } from './use-chat-scroll.ts'
 import {
   filterChatFlowByTurns, windowTurnsAround,
 } from './visible-turns.ts'
-import { fileMediaUrl, resolveWorkingDirectory, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import {
+  fileMediaUrl, resolveWorkingDirectory, resolveWorkspacePath, sessionFileAddress,
+} from '@deepseek-ai/dsh-util-workspace-path'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 import css from './ChatView.module.css'
 
 /** Host/OS refusal text for the file-open dialog; empty throws keep a locale fallback. */
@@ -71,17 +74,20 @@ export function ChatView({
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
   const { getTriggerProps } = useContextMenu()
+  const execHost = useProjection('workingDirectoryHost') ?? undefined
+  const hostId = execHost?.id
   const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
+    const hostField = hostId === undefined ? {} : { hostId }
     switch (target.kind) {
-      case 'file': return { kind: 'file', value: { sessionId, path: resolveFilePath(target.path),
+      case 'file': return { kind: 'file', value: { sessionId, path: resolveFilePath(target.path), ...hostField,
         ...(target.line === undefined ? {} : { line: target.line }) } }
       case 'url': return { kind: 'url', value: { sessionId, url: target.url } }
-      case 'image': return { kind: 'image', value: { sessionId, url: target.url,
+      case 'image': return { kind: 'image', value: { sessionId, url: target.url, ...hostField,
         ...(target.name === undefined ? {} : { name: target.name }),
         ...(target.mediaType === undefined ? {} : { mediaType: target.mediaType }),
         ...(target.path === undefined ? {} : { path: resolveFilePath(target.path) }) } }
     }
-  }), [getTriggerProps, resolveFilePath, sessionId])
+  }), [getTriggerProps, hostId, resolveFilePath, sessionId])
   const rawOrder = useChat(s => s.order)
   const groupedEntries = useConversation(snapshot => snapshot.views.grouped('chat')?.entries)
   const grouped = useConversation(snapshot => snapshot.views.grouped('chat'))
@@ -162,17 +168,18 @@ export function ChatView({
   const inbox = useProjection('inbox') as InboxState | undefined
   // Original project directory: path summaries display relative to it.
   const cwd = useSession(s => s.cwd)
+  const projectedCwd = useProjection('workingDirectory')
   // The directory the Session works in now: a relative image target resolves from it, as a relative link does.
-  const directory = resolveWorkingDirectory(useProjection('workingDirectory'), cwd)
+  const directory = execHost?.cwd ?? resolveWorkingDirectory(projectedCwd, cwd)
   const fileImages = useMemo(() => ({
     fileDrag,
     resolve: (path: string) => fileMediaUrl(document.baseURI, resolveWorkspacePath(directory, path)),
-    resourceAddress: (path: string) => sessionFileAddress(sessionId, resolveWorkspacePath(directory, path)),
+    resourceAddress: (path: string) => sessionFileAddress(sessionId, resolveWorkspacePath(directory, path), hostId),
     labels: {
       open: t('image.open'), loading: t('image.loading'), failed: t('image.failed'),
       dialog: t('image.dialog'), close: t('image.close'),
     },
-  }), [directory, t, fileDrag, sessionId])
+  }), [directory, hostId, t, fileDrag, sessionId])
   const codeLabels = useMemo(() => markdownLabels(t).code, [t])
   // Every fence in the flow dispatches by language; the content is the plain
   // code block, so a language without a layer renders as code without diff rows.
@@ -431,23 +438,6 @@ export function ChatView({
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
   const flowContext = useMemo<ChatFlowHookContext>(() => ({ motion: scroll.motion }), [scroll.motion])
 
-  // Mirror the scroll behaviours this view requests onto the enclosing
-  // scrollport as direct attributes, so ConversationRoot's rules no longer
-  // need :has() over a subtree the composer mutates on every keystroke.
-  useEffect(() => {
-    const scrollBody = listRef.current?.closest('[data-conversation-scroll]')
-    if (!(scrollBody instanceof HTMLElement)) return
-    scrollBody.setAttribute('data-conversation-overscroll', 'none')
-    return () => { scrollBody.removeAttribute('data-conversation-overscroll') }
-  }, [listRef])
-
-  useEffect(() => {
-    const scrollBody = listRef.current?.closest('[data-conversation-scroll]')
-    if (!(scrollBody instanceof HTMLElement)) return
-    if (scroll.followingTail) scrollBody.setAttribute('data-conversation-scroll-anchor', 'none')
-    else scrollBody.removeAttribute('data-conversation-scroll-anchor')
-  }, [listRef, scroll.followingTail])
-
   return (
     <div className={css.frame}>
       {scroll.initialized && (
@@ -462,8 +452,7 @@ export function ChatView({
         />
       )}
       <ChatAside renderSlot={renderSlot} />
-      <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}
-        data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
+      <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}>
         <div ref={listRef} className={css.scroll} tabIndex={-1}>
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
             data-chat-motion={deferCompletedTurns && scroll.initialized
@@ -496,6 +485,7 @@ export function ChatView({
               </div>
             )}
             <MarkdownDelegateProvider
+              selectionRef={textInteraction.selectionRef}
               getTriggerProps={getMarkdownTriggerProps}
               openFile={requestOpenFile}
               openExternalLink={openExternalLink}

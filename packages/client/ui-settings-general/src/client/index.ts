@@ -67,6 +67,14 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    /** Cross-plugin navigation into the Settings dialog; present while the dialog's host has access. */
+    settingsNavigation: {
+      /**
+       * Open the Settings dialog on a section. An unknown section opens the dialog on its default section.
+       * @param target - Section to show.
+       */
+      open(target: SettingsTarget): void
+    }
     /**
      * Opens the shell-owned settings dialog on behalf of another plugin. Exists
      * because the desktop runtime delivers configurable shortcuts natively (a DOM
@@ -82,6 +90,12 @@ declare module '@deepseek-ai/cordis' {
       openSection(id: string): void
     }
   }
+}
+
+/** A Settings section another plugin can open. */
+export interface SettingsTarget {
+  /** `settings.section` entry id, such as `browser`. */
+  readonly section: string
 }
 
 /** Dictionary namespace owned by this plugin (shell chrome + General copy). */
@@ -290,6 +304,9 @@ export function apply(ctx: ClientContext): void {
         },
       })
 
+      const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
+        open: (target: SettingsTarget) => { shellInstance.actions.openSection(target.section) },
+      })
       const disposeSlot = ctx.slots.register({
         name: 'sidebar.settings',
         locale: NS,
@@ -315,7 +332,7 @@ export function apply(ctx: ClientContext): void {
         close: (): void => { shellInstance.actions.close() },
         openSection: (id: string): void => { shellInstance.actions.openSection(id) },
       })
-      return () => { disposeCommand(); disposeSlot(); disposePanel() }
+      return () => { disposeCommand(); void disposeNavigation(); disposeSlot(); disposePanel() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>
